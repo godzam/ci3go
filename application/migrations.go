@@ -46,6 +46,10 @@ func Migrate(d *db.DB) error {
 		{"audit_logs", []db.Field{id(), date("created_at"), actor, str("actor_name", "100", true), str("actor_email", "190", true),
 			str("ip", "45", true), str("action", "40", false), str("entity", "60", false), str("entity_id", "64", true),
 			str("label", "190", true), {Name: "changes", Type: "TEXT", Null: true}}, []string{"id"}, nil},
+		{"settings", []db.Field{str("name", "100", false), {Name: "value", Type: "TEXT", Null: true}, date("updated_at")}, []string{"name"}, nil},
+		{"crud_modules", []db.Field{id(), str("slug", "30", false), str("table_name", "60", false), str("title", "60", false),
+			{Name: "icon", Type: "VARCHAR", Constraint: "64", Default: "bi-table"}, {Name: "definition", Type: "TEXT"},
+			date("created_at"), date("updated_at")}, []string{"id"}, []string{"slug"}},
 	}
 	for _, t := range tables {
 		if d.TableExists(t.name) {

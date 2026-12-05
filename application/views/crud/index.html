@@ -1,0 +1,4 @@
+{{define "content"}}<h1>{{.M.Title}}</h1>{{with .Why}}<p class="msg">Hanya baca di Go: {{.}}.</p>{{end}}
+<p>{{if .Create}}<a href="{{site_url (printf "admin/c/%s/form" .M.Slug)}}">+ Tambah</a>{{end}} {{if .CSV}}<a href="{{site_url (printf "admin/c/%s/export" .M.Slug)}}">Unduh CSV</a>{{end}}</p>
+<form><input name="q" placeholder="Cari"><button>Cari</button></form><div class="wrap"><table><tr>{{range .Heads}}<th>{{.}}</th>{{end}}<th></th></tr>
+{{range $r := .Rows}}<tr>{{range $r.Cells}}<td>{{.}}</td>{{end}}<td>{{if $.Edit}}<a href="{{site_url (printf "admin/c/%s/form/%s" $.M.Slug $r.ID)}}">ubah</a>{{end}}{{if $.Delete}}<form method="post" action="{{site_url (printf "admin/c/%s/delete/%s" $.M.Slug $r.ID)}}"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button>hapus</button></form>{{end}}</td></tr>{{end}}</table></div>{{.Pages}}{{end}}

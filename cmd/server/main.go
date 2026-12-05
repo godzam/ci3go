@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/godzam/ci3go/application"
 	"github.com/godzam/ci3go/system/cache"
@@ -53,6 +54,11 @@ func must(err error) {
 
 func main() {
 	loadEnv(".env")
+	if tz := os.Getenv("TIMEZONE"); tz != "" {
+		loc, err := time.LoadLocation(tz)
+		must(err)
+		time.Local = loc
+	}
 	db, err := database.Open(env("DB_DRIVER", "sqlite3"), env("DB_DSN", "ci3go.db"))
 	must(err)
 	defer db.Close()

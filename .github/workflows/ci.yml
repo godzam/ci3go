@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [sqlite3, mysqli, postgre]
+    services:
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: ci3test
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: root
+          POSTGRES_DB: ci3test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go build ./...
+      - name: Test
+        env:
+          TEST_DB_DRIVER: ${{ matrix.db }}
+          TEST_DB_DSN: ${{ matrix.db == 'mysqli' && 'root:root@tcp(127.0.0.1:3306)/ci3test?parseTime=true&loc=Local' || matrix.db == 'postgre' && 'postgres://postgres:root@127.0.0.1:5432/ci3test?sslmode=disable' || '' }}
+        run: |
+          if [ "$TEST_DB_DRIVER" = sqlite3 ]; then unset TEST_DB_DRIVER TEST_DB_DSN; fi
+          go test -count=1 ./...

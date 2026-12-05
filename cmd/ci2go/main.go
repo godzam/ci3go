@@ -8,6 +8,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"html/template"
 	"io/fs"
 	"log"
 	"os"
@@ -21,36 +22,59 @@ var (
 	methodRe = regexp.MustCompile(`(?m)^\s*(?:(public|private|protected)\s+)?(?:static\s+)?function\s+(\w+)\s*\(`)
 	routeRe  = regexp.MustCompile(`(?m)^\s*\$route\[\s*'([^']+)'\s*\]\s*=\s*'([^']*)'\s*;`)
 
+	basepathRe = regexp.MustCompile(`(?s)<\?php\s+defined\(\s*'BASEPATH'\s*\).*?\?>\s*`)
+	loopRe     = regexp.MustCompile(`<\?php\s+foreach\s*\(\s*\$(\w+)\s+as\s+\$(\w+)\s*\)\s*:\s*\?>`)
+
 	viewRules = []struct {
-		re  *regexp.Regexp
-		new string
+		re     *regexp.Regexp
+		format string // %s diganti referensi variabel
+		vars   int    // indeks grup yang berisi nama variabel
 	}{
-		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)->(\w+)[^()]*\)\s*;?\s*\?>`), `{{index $$${1} "${2}"}}`},
-		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)\s*\)\s*;?\s*\?>`), `{{.${1}}}`},
-		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:site_url|base_url)\(\s*'([^']*)'\s*\)\s*;?\s*\?>`), `{{site_url "${1}"}}`},
-		{regexp.MustCompile(`<\?php\s+foreach\s*\(\s*\$(\w+)\s+as\s+\$(\w+)\s*\)\s*:\s*\?>`), `{{range $$${2} := .${1}}}`},
-		{regexp.MustCompile(`<\?php\s+if\s*\(\s*\$(\w+)\s*\)\s*:\s*\?>`), `{{if .${1}}}`},
-		{regexp.MustCompile(`<\?php\s+else\s*:\s*\?>`), `{{else}}`},
-		{regexp.MustCompile(`<\?php\s+end(?:if|foreach)\s*;?\s*\?>`), `{{end}}`},
+		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)->(\w+)[^()]*\)\s*;?\s*\?>`), `{{index %s "${2}"}}`, 1},
+		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)\s*\)\s*;?\s*\?>`), `{{%s}}`, 1},
+		{loopRe, `{{range $$${2} := %s}}`, 1},
+		{regexp.MustCompile(`<\?php\s+if\s*\(\s*\$(\w+)\s*\)\s*:\s*\?>`), `{{if %s}}`, 1},
+		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:site_url|base_url)\(\s*'([^'"{}]*)'\s*\)\s*;?\s*\?>`), `{{site_url "${1}"}}`, 0},
+		{regexp.MustCompile(`<\?php\s+else\s*:\s*\?>`), `{{else}}`, 0},
+		{regexp.MustCompile(`<\?php\s+end(?:if|foreach)\s*;?\s*\?>`), `{{end}}`, 0},
 	}
 	phpRe = regexp.MustCompile(`(?s)<\?(?:php|=).*?(?:\?>|\z)`)
 )
 
 // ConvertView mengubah pola sederhana; PHP lain ditandai TODO untuk dikerjakan manual.
 func ConvertView(src string) (string, int) {
+	src = basepathRe.ReplaceAllString(src, "")
+	loop := map[string]bool{}
+	for _, m := range loopRe.FindAllStringSubmatch(src, -1) {
+		loop[m[2]] = true
+	}
 	for _, r := range viewRules {
-		src = r.re.ReplaceAllString(src, r.new)
+		src = r.re.ReplaceAllStringFunc(src, func(s string) string {
+			format := r.format
+			if r.vars > 0 {
+				name := r.re.FindStringSubmatch(s)[r.vars]
+				ref := "$." + name // variabel view: dari root, berlaku juga di dalam range
+				if loop[name] {
+					ref = "$" + name
+				}
+				format = strings.Replace(format, "%s", strings.ReplaceAll(ref, "$", "$$"), 1)
+			}
+			return r.re.ReplaceAllString(s, format)
+		})
 	}
 	todo := 0
 	src = phpRe.ReplaceAllStringFunc(src, func(s string) string {
-		if regexp.MustCompile(`^<\?php\s+(defined|/\*)[^;]*;\s*\?>$`).MatchString(s) {
-			return ""
-		}
 		todo++
 		s = strings.NewReplacer("*/", "* /", "{{", "{ {", "}}", "} }").Replace(s)
 		return "{{/* TODO PHP: " + s + " */}}"
 	})
 	return src, todo
+}
+
+// Valid memeriksa apakah hasil konversi bisa dibaca template Go.
+func Valid(view string) error {
+	_, err := template.New("v").Funcs(template.FuncMap{"site_url": func(string) string { return "" }}).Parse(view)
+	return err
 }
 
 func exported(s string) string {
@@ -124,7 +148,7 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	var classes, methods, views, todos, routes int
+	var classes, methods, views, todos, routes, broken int
 	var report, routeCode strings.Builder
 	err := filepath.WalkDir(app, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -153,7 +177,11 @@ func main() {
 			v, n := ConvertView(code)
 			views, todos = views+1, todos+n
 			write("views/"+base+".html", v)
-			fmt.Fprintf(&report, "- view %s: %d blok PHP perlu manual\n", rel, n)
+			note := ""
+			if Valid(v) != nil {
+				broken, note = broken+1, ", template BELUM valid"
+			}
+			fmt.Fprintf(&report, "- view %s: %d blok PHP perlu manual%s\n", rel, n, note)
 		case strings.Contains(slash, "/controllers/") || strings.Contains(slash, "/models/") || strings.Contains(slash, "/libraries/"):
 			if s, n := ConvertClass(code, exported(flat)); s != "" {
 				classes, methods = classes+1, methods+n
@@ -175,7 +203,7 @@ func main() {
 		log.Fatal(err)
 	}
 	write("go/routes.go", "package draft\n\nimport \"github.com/godzam/ci3go/system/core\"\n\nfunc Routes(a *core.App) {\n"+routeCode.String()+"}\n")
-	sum := fmt.Sprintf("# Laporan ci2go\n\nKelas: %d, method: %d (semua masih stub), route: %d, view: %d, blok PHP manual: %d\n\n", classes, methods, routes, views, todos)
+	sum := fmt.Sprintf("# Laporan ci2go\n\nKelas: %d, method: %d (semua masih stub), route: %d, view: %d, blok PHP manual: %d, view belum valid: %d\n\n", classes, methods, routes, views, todos, broken)
 	write("LAPORAN.md", sum+report.String())
 	fmt.Print(sum)
 }

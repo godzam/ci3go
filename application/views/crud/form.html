@@ -1,0 +1,7 @@
+{{define "content"}}<h1>{{.M.Title}}</h1>{{range .Errors}}<p class="err">{{.}}</p>{{end}}<form method="post"><input type="hidden" name="csrf_token" value="{{.CSRF}}">
+{{range $i := .Inputs}}<fieldset><legend>{{$i.F.Label}}{{if $i.F.Required}} *{{end}}</legend>
+{{if eq $i.F.Type "textarea"}}<textarea name="{{$i.F.Name}}" rows="4">{{$i.Value}}</textarea>
+{{else if eq $i.F.Type "select"}}<select name="{{$i.F.Name}}"><option value="">-</option>{{range $i.Choices}}<option value="{{.Value}}" {{if index $i.Selected .Value}}selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{else if or (eq $i.F.Type "radio") (eq $i.F.Type "multiselect")}}{{range $i.Choices}}<label><input type="{{if eq $i.F.Type "radio"}}radio{{else}}checkbox{{end}}" name="{{$i.F.Name}}" value="{{.Value}}" {{if index $i.Selected .Value}}checked{{end}}> {{.Label}}</label> {{end}}
+{{else}}<input type="{{if eq $i.F.Type "number"}}number{{else}}{{$i.F.Type}}{{end}}" {{if eq $i.F.Type "number"}}step="any"{{end}} name="{{$i.F.Name}}" value="{{$i.Value}}">{{end}}
+{{with $i.F.Help}}<br><small>{{.}}</small>{{end}}</fieldset>{{end}}<button>Simpan</button></form>{{end}}

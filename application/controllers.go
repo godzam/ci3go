@@ -88,7 +88,8 @@ func logout(c *core.Context) {
 
 func dashboard(c *core.Context) {
 	c.View("dashboard/index", map[string]any{"User": currentUser(c), "IsUsers": Can(c, "users.view"),
-		"IsRoles": Can(c, "roles.view"), "IsSecurity": Can(c, "security.view"), "IsAudit": Can(c, "audit.view")})
+		"IsRoles": Can(c, "roles.view"), "IsSettings": Can(c, "settings.manage"),
+		"IsSuper": currentUser(c).String("role") == "super_admin", "Modules": visibleModules(c), "IsSecurity": Can(c, "security.view"), "IsAudit": Can(c, "audit.view")})
 }
 
 const perPage = 20
@@ -172,15 +173,16 @@ func roleEdit(c *core.Context) {
 			return
 		}
 		picked := c.R.PostForm["permission"]
+		all := allPermissions(c)
 		for _, p := range picked {
-			if !isPermission(p) || !Can(c, p) {
+			if !slices.Contains(all, p) || !Can(c, p) {
 				c.Abort(403, "Izin tidak boleh diberikan.")
 				return
 			}
 		}
 		c.Check(c.DB.Transaction(func(tx *db.DB) error {
 			// hanya izin yang dikelola aplikasi Go; izin modul PHP lain dibiarkan
-			if _, err := tx.New().WhereIn("permission", Permissions).Where("role_id", role["id"]).Delete("role_permissions"); err != nil {
+			if _, err := tx.New().WhereIn("permission", all).Where("role_id", role["id"]).Delete("role_permissions"); err != nil {
 				return err
 			}
 			slices.Sort(picked)
@@ -202,7 +204,7 @@ func roleEdit(c *core.Context) {
 	for _, r := range have {
 		checked[r.String("permission")] = true
 	}
-	c.View("admin/role_edit", map[string]any{"Role": role, "All": Permissions, "Checked": checked})
+	c.View("admin/role_edit", map[string]any{"Role": role, "All": allPermissions(c), "Checked": checked})
 }
 
 func auditLog(c *core.Context) {

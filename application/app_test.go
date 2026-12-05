@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/godzam/ci3go/application"
-	"github.com/godzam/ci3go/system/cache"
 	"github.com/godzam/ci3go/system/core"
 	"github.com/godzam/ci3go/system/database"
 	"github.com/godzam/ci3go/system/session"
@@ -30,7 +29,7 @@ func setup(t *testing.T) (*core.App, *database.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	for _, n := range []string{"users", "roles", "role_permissions", "login_locks", "audit_logs", "ci3go_store"} {
+	for _, n := range []string{"users", "roles", "role_permissions", "login_locks", "audit_logs", "ci3go_store", "settings", "crud_modules", "buku"} {
 		must(t, db.DropTable(n))
 	}
 	must(t, application.Migrate(db))
@@ -98,6 +97,56 @@ func TestFlow(t *testing.T) {
 	expect(code, 200, b, "Izin disimpan")
 	code, b = do("GET", "/tidak/ada", nil)
 	expect(code, 404, b, "tidak ditemukan")
+	settings := url.Values{"csrf_token": {csrf}, "app_name": {"Sekolah <x>"}, "theme_primary": {"#112233"}, "theme_mode": {"dark"},
+		"lock_max_attempts": {"5"}, "lock_minutes": {"60"}, "lock_strikes": {"3"}, "lock_long_hours": {"24"}}
+	code, b = do("POST", "/admin/settings", settings)
+	expect(code, 200, b, "Sekolah &lt;x&gt;")
+	expect(code, 200, b, "#112233")
+	settings.Set("theme_primary", "red;}body{")
+	code, b = do("POST", "/admin/settings", settings)
+	expect(code, 422, b, "tidak valid")
+
+	gen := url.Values{"csrf_token": {csrf}, "slug": {"buku"}, "title": {"Buku"}, "csv": {"on"},
+		"name0": {"judul"}, "type0": {"text"}, "required0": {"on"}, "unique0": {"on"}, "list0": {"on"},
+		"name1": {"harga"}, "type1": {"number"}, "list1": {"on"},
+		"name2": {"terbit"}, "type2": {"date"}, "list2": {"on"},
+		"name3": {"genre"}, "type3": {"multiselect"}, "options3": {"Fiksi, Sains"}, "list3": {"on"},
+		"name4": {"rak"}, "type4": {"select"}, "options4": {"A,B"}, "list4": {"on"}}
+	code, b = do("GET", "/admin/generator", nil)
+	expect(code, 200, b, "CRUD generator")
+	code, b = do("POST", "/admin/generator", gen)
+	expect(code, 200, b, "Modul dibuat")
+	code, b = do("POST", "/admin/generator", gen)
+	expect(code, 422, b, "tidak valid")
+	rec := url.Values{"csrf_token": {csrf}, "judul": {"=1+1"}, "harga": {"12.5"}, "terbit": {"2026-01-31"}, "genre": {"Fiksi", "Sains"}, "rak": {"A"}}
+	code, b = do("GET", "/admin/c/buku/form", nil)
+	expect(code, 200, b, "judul")
+	code, b = do("POST", "/admin/c/buku/form", rec)
+	expect(code, 200, b, "Data disimpan")
+	expect(code, 200, b, "2026-01-31")
+	expect(code, 200, b, "Fiksi, Sains")
+	code, b = do("POST", "/admin/c/buku/form", rec)
+	expect(code, 422, b, "sudah dipakai")
+	code, b = do("GET", "/admin/c/buku/form/1", nil)
+	expect(code, 200, b, "checked")
+	rec.Set("rak", "Z")
+	code, b = do("POST", "/admin/c/buku/form/1", rec)
+	expect(code, 422, b, "bukan pilihan")
+	code, b = do("GET", "/admin/c/buku?q=1", nil)
+	expect(code, 200, b, "=1&#43;1")
+	code, b = do("GET", "/admin/c/buku/export", nil)
+	expect(code, 200, b, "'=1+1")
+	code, b = do("GET", "/admin/roles/edit/2", nil)
+	expect(code, 200, b, "buku.delete")
+	code, b = do("POST", "/admin/c/buku/delete/1", url.Values{"csrf_token": {csrf}})
+	expect(code, 200, b, "Buku")
+	code, b = do("POST", "/admin/generator/delete/buku", url.Values{"csrf_token": {csrf}, "confirm": {"salah"}})
+	expect(code, 422, b, "konfirmasi")
+	code, b = do("POST", "/admin/generator/delete/buku", url.Values{"csrf_token": {csrf}, "confirm": {"buku"}})
+	expect(code, 200, b, "CRUD generator")
+	code, b = do("GET", "/example", nil)
+	expect(code, 200, b, "HMVC")
+
 	code, body = do("POST", "/logout", url.Values{"csrf_token": {csrf}})
 	expect(code, 200, body, "Masuk")
 
@@ -110,6 +159,10 @@ func TestFlow(t *testing.T) {
 	t3 := token(body)
 	code, b = do("GET", "/admin/users", nil)
 	expect(code, 403, b, "izin")
+	for _, p := range []string{"/admin/settings", "/admin/generator"} {
+		code, b = do("GET", p, nil)
+		expect(code, 403, b, "<h1>")
+	}
 	code, b = do("GET", "/admin/audit", nil)
 	expect(code, 200, b, "Audit log")
 	code, body = do("POST", "/logout", url.Values{"csrf_token": {t3}})
@@ -125,7 +178,6 @@ func TestFlow(t *testing.T) {
 	if n < 2 {
 		t.Fatal("lock tidak tersimpan")
 	}
-	_ = cache.Dummy{}
 }
 
 func TestGateway(t *testing.T) {

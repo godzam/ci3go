@@ -47,6 +47,8 @@ type App struct {
 	fallback    http.Handler
 	// GoPaths: saat LegacyPHP aktif, hanya awalan URL ini yang ditangani Go.
 	GoPaths []string
+	// Shared = data yang tersedia di semua view.
+	Shared func(c *Context) map[string]any
 }
 
 func New() *App {
@@ -314,6 +316,11 @@ func (c *Context) View(name string, data map[string]any) {
 	}
 	for k, v := range c.Data {
 		if _, ok := data[k]; !ok {
+			data[k] = v
+		}
+	}
+	if c.App.Shared != nil {
+		for k, v := range c.App.Shared(c) {
 			data[k] = v
 		}
 	}

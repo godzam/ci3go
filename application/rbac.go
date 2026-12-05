@@ -11,7 +11,7 @@ import (
 
 var Permissions = []string{
 	"users.view", "users.assign_role", "roles.view", "roles.edit",
-	"security.view", "security.unblock", "audit.view",
+	"security.view", "security.unblock", "audit.view", "settings.manage",
 }
 
 // currentUser membaca ulang user dari database di tiap request.
@@ -70,37 +70,40 @@ func audit(c *core.Context, action, entity, id, label string) {
 }
 
 // Aturan blokir sama dengan App\Security\LoginLockPolicy.
-const (
-	maxAttempts = 5
-	blockFor    = time.Hour
-	longStrikes = 3
-	longBlock   = 24 * time.Hour
-	strikeDecay = 7 * 24 * time.Hour
-)
+type LockPolicy struct {
+	Max, Strikes     int
+	Block, LongBlock time.Duration
+}
+
+var DefaultPolicy = LockPolicy{5, 3, time.Hour, 24 * time.Hour}
+
+const strikeDecay = 7 * 24 * time.Hour
 
 type LockState struct {
 	Fails, Strikes      int
 	LockedUntil, LastAt time.Time
 }
 
-func (s LockState) AfterFailure(now time.Time) LockState {
+func (s LockState) AfterFailure(now time.Time) LockState { return s.After(now, DefaultPolicy) }
+
+func (s LockState) After(now time.Time, p LockPolicy) LockState {
 	if s.LockedUntil.After(now) {
 		return s
 	}
 	if !s.LastAt.IsZero() {
 		if q := now.Sub(s.LastAt); q > strikeDecay {
 			s.Fails, s.Strikes = 0, 0
-		} else if q > blockFor {
+		} else if q > p.Block {
 			s.Fails = 0
 		}
 	}
 	s.Fails++
 	s.LastAt = now
-	if s.Fails >= maxAttempts {
+	if s.Fails >= p.Max {
 		s.Strikes, s.Fails = s.Strikes+1, 0
-		d := blockFor
-		if s.Strikes >= longStrikes {
-			d = longBlock
+		d := p.Block
+		if s.Strikes >= p.Strikes {
+			d = p.LongBlock
 		}
 		s.LockedUntil = now.Add(d)
 	}
@@ -151,10 +154,11 @@ func blocked(c *core.Context, subjects []subject) bool {
 }
 
 func recordFailure(c *core.Context, subjects []subject) {
+	policy := lockPolicy(c)
 	c.Check(c.DB.Transaction(func(tx *db.DB) error {
 		for _, s := range subjects {
 			r, st := lockRow(c, tx, s)
-			st = st.AfterFailure(time.Now())
+			st = st.After(time.Now(), policy)
 			row := db.Row{"fails": st.Fails, "strikes": st.Strikes, "locked_until": stamp(st.LockedUntil),
 				"last_fail_at": stamp(st.LastAt), "updated_at": helpers.Now()}
 			var err error
@@ -178,4 +182,11 @@ func validRole(c *core.Context, slug string) bool {
 	return n > 0
 }
 
-func isPermission(p string) bool { return slices.Contains(Permissions, p) }
+// allPermissions = izin bawaan ditambah izin modul hasil CRUD generator.
+func allPermissions(c *core.Context) []string {
+	out := slices.Clone(Permissions)
+	for _, m := range modules(c) {
+		out = append(out, m.permissions()...)
+	}
+	return out
+}
