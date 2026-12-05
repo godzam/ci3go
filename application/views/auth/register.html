@@ -1,0 +1,4 @@
+{{define "content"}}<h1>Daftar</h1>{{range .Errors}}<p class="err">{{.}}</p>{{end}}
+<form method="post" action="{{site_url "register"}}"><input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<input name="name" placeholder="Nama" value="{{index .Values "name"}}"><br><input name="email" placeholder="Email" value="{{index .Values "email"}}"><br>
+<input type="password" name="password" placeholder="Password"><br><input type="password" name="password_confirm" placeholder="Ulangi password"><br><button>Daftar</button></form>{{end}}

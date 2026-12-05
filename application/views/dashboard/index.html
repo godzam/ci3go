@@ -1,0 +1,4 @@
+{{define "content"}}<h1>Halo, {{index .User "name"}}</h1><ul>
+{{if .IsUsers}}<li><a href="{{site_url "admin/users"}}">Pengguna</a></li>{{end}}{{if .IsRoles}}<li><a href="{{site_url "admin/roles"}}">Role</a></li>{{end}}
+{{if .IsSecurity}}<li><a href="{{site_url "admin/security"}}">Keamanan login</a></li>{{end}}{{if .IsAudit}}<li><a href="{{site_url "admin/audit"}}">Audit log</a></li>{{end}}</ul>
+<form method="post" action="{{site_url "logout"}}"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button>Keluar</button></form>{{end}}

@@ -1,0 +1,6 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CI3 Go</title>
+<style>body{font-family:system-ui,sans-serif;max-width:46rem;margin:auto;padding:1rem}input,select,button{padding:.5rem;margin:.2rem 0;max-width:100%}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left}.wrap{overflow-x:auto}.msg{background:#eef;padding:.6rem}.err{background:#fee;padding:.6rem}</style></head><body>
+<p><a href="{{site_url "dashboard"}}">Dashboard</a></p>
+{{with .Success}}<p class="msg">{{.}}</p>{{end}}{{with .Error_flash}}<p class="err">{{.}}</p>{{end}}
+{{template "content" .}}
+</body></html>

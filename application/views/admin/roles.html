@@ -1,0 +1,1 @@
+{{define "content"}}<h1>Role</h1><ul>{{range .Rows}}<li>{{index . "name"}} {{if and $.CanEdit (ne (index . "slug") "super_admin")}}<a href="{{site_url (printf "admin/roles/edit/%v" (index . "id"))}}">ubah izin</a>{{end}}</li>{{end}}</ul>{{end}}

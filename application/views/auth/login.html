@@ -1,0 +1,4 @@
+{{define "content"}}<h1>Masuk</h1>{{with .Message}}<p class="err">{{.}}</p>{{end}}
+<form method="post" action="{{site_url "login"}}"><input type="hidden" name="csrf_token" value="{{.CSRF}}">
+<input type="email" name="email" placeholder="Email" value="{{.Email}}" required><br><input type="password" name="password" placeholder="Password" required><br><button>Masuk</button></form>
+<p><a href="{{site_url "register"}}">Daftar</a></p>{{end}}

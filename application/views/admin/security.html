@@ -1,0 +1,2 @@
+{{define "content"}}<h1>Keamanan login</h1><div class="wrap"><table><tr><th>Jenis</th><th>Subjek</th><th>Gagal</th><th>Diblokir sampai</th><th></th></tr>
+{{range .Rows}}<tr><td>{{index . "type"}}</td><td>{{index . "subject"}}</td><td>{{index . "fails"}}</td><td>{{with index . "locked_until"}}{{.}}{{end}}</td><td>{{if $.CanUnblock}}<form method="post" action="{{site_url (printf "admin/security/unblock/%v" (index . "id"))}}"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button>Buka</button></form>{{end}}</td></tr>{{end}}</table></div>{{.Pages}}{{end}}

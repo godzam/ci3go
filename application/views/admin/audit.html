@@ -1,0 +1,2 @@
+{{define "content"}}<h1>Audit log</h1><div class="wrap"><table><tr><th>Waktu</th><th>Pelaku</th><th>IP</th><th>Aksi</th><th>Objek</th><th>Keterangan</th></tr>
+{{range .Rows}}<tr><td>{{index . "created_at"}}</td><td>{{index . "actor_email"}}</td><td>{{index . "ip"}}</td><td>{{index . "action"}}</td><td>{{index . "entity"}}</td><td>{{index . "label"}}</td></tr>{{end}}</table></div>{{.Pages}}{{end}}
