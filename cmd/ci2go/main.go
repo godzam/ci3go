@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -22,53 +23,112 @@ var (
 	methodRe = regexp.MustCompile(`(?m)^\s*(?:(public|private|protected)\s+)?(?:static\s+)?function\s+(\w+)\s*\(`)
 	routeRe  = regexp.MustCompile(`(?m)^\s*\$route\[\s*'([^']+)'\s*\]\s*=\s*'([^']*)'\s*;`)
 
-	basepathRe = regexp.MustCompile(`(?s)<\?php\s+defined\(\s*'BASEPATH'\s*\).*?\?>\s*`)
-	loopRe     = regexp.MustCompile(`<\?php\s+foreach\s*\(\s*\$(\w+)\s+as\s+\$(\w+)\s*\)\s*:\s*\?>`)
+	basepathRe = regexp.MustCompile(`(?s)<\?php\s+defined\(\s*'BASEPATH'\s*\)[^;{]*?;?\s*\?>\s*`)
+	phpRe      = regexp.MustCompile(`(?s)<\?(?:php|=).*?(?:\?>|\z)`)
 
-	viewRules = []struct {
-		re     *regexp.Regexp
-		format string // %s diganti referensi variabel
-		vars   int    // indeks grup yang berisi nama variabel
-	}{
-		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)->(\w+)[^()]*\)\s*;?\s*\?>`), `{{index %s "${2}"}}`, 1},
-		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)\s*\)\s*;?\s*\?>`), `{{%s}}`, 1},
-		{loopRe, `{{range $$${2} := %s}}`, 1},
-		{regexp.MustCompile(`<\?php\s+if\s*\(\s*\$(\w+)\s*\)\s*:\s*\?>`), `{{if %s}}`, 1},
-		{regexp.MustCompile(`<\?(?:=|php\s+echo)\s*(?:site_url|base_url)\(\s*'([^'"{}]*)'\s*\)\s*;?\s*\?>`), `{{site_url "${1}"}}`, 0},
-		{regexp.MustCompile(`<\?php\s+else\s*:\s*\?>`), `{{else}}`, 0},
-		{regexp.MustCompile(`<\?php\s+end(?:if|foreach)\s*;?\s*\?>`), `{{end}}`, 0},
-	}
-	phpRe = regexp.MustCompile(`(?s)<\?(?:php|=).*?(?:\?>|\z)`)
+	echoField = regexp.MustCompile(`^<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)->(\w+)[^()]*\)\s*;?\s*\?>$`)
+	echoVar   = regexp.MustCompile(`^<\?(?:=|php\s+echo)\s*(?:html_escape|htmlspecialchars|e)\(\s*\$(\w+)\s*\)\s*;?\s*\?>$`)
+	echoURL   = regexp.MustCompile(`^<\?(?:=|php\s+echo)\s*(?:site_url|base_url)\(\s*'([^'"{}]*)'\s*\)\s*;?\s*\?>$`)
+	loopRe    = regexp.MustCompile(`^<\?php\s+foreach\s*\(\s*\$(\w+)\s+as\s+(?:\$(\w+)\s*=>\s*)?\$(\w+)\s*\)\s*[:{]\s*\?>$`)
+	ifRe      = regexp.MustCompile(`^<\?php\s+(\}?\s*else\s*)?if\s*\(\s*(!?)\s*(?:(empty|isset)\s*\(\s*\$(\w+)\s*\)|\$(\w+))\s*\)\s*[:{]\s*\?>$`)
+	elseIfRe  = regexp.MustCompile(`(?s)^<\?php\s+\}?\s*else\s*if\b.*[:{]\s*\?>$`)
+	elseRe    = regexp.MustCompile(`^<\?php\s+\}?\s*else\s*[:{]\s*\?>$`)
+	endRe     = regexp.MustCompile(`^<\?php\s+(?:end(?:if|foreach|for|while|switch)|\})\s*;?\s*\?>$`)
+	openRe    = regexp.MustCompile(`(?s)^<\?php\s.*\b(?:if|foreach|for|while|switch)\s*\(.*[:{]\s*\?>$`)
 )
 
+func todoComment(s string) string {
+	s = strings.NewReplacer("*/", "* /", "{{", "{ {", "}}", "} }").Replace(s)
+	return "{{/* TODO PHP: " + s + " */}}"
+}
+
 // ConvertView mengubah pola sederhana; PHP lain ditandai TODO untuk dikerjakan manual.
+// Blok if/foreach yang tidak dipahami disembunyikan ({{if false}}) agar bagian yang
+// di PHP dijaga hak akses tidak tiba-tiba tampil untuk semua orang.
 func ConvertView(src string) (string, int) {
 	src = basepathRe.ReplaceAllString(src, "")
-	loop := map[string]bool{}
-	for _, m := range loopRe.FindAllStringSubmatch(src, -1) {
-		loop[m[2]] = true
-	}
-	for _, r := range viewRules {
-		src = r.re.ReplaceAllStringFunc(src, func(s string) string {
-			format := r.format
-			if r.vars > 0 {
-				name := r.re.FindStringSubmatch(s)[r.vars]
-				ref := "$." + name // variabel view: dari root, berlaku juga di dalam range
-				if loop[name] {
-					ref = "$" + name
-				}
-				format = strings.Replace(format, "%s", strings.ReplaceAll(ref, "$", "$$"), 1)
-			}
-			return r.re.ReplaceAllString(s, format)
-		})
-	}
+	var out strings.Builder
+	var scopes [][]string // variabel milik tiap blok yang masih terbuka
 	todo := 0
-	src = phpRe.ReplaceAllStringFunc(src, func(s string) string {
+	ref := func(name string) string {
+		for _, s := range scopes {
+			if slices.Contains(s, name) {
+				return "$" + name
+			}
+		}
+		return "$." + name // variabel view: dari root, berlaku juga di dalam range
+	}
+	condition := func(m []string) string {
+		not, fn, name := m[2] == "!", m[3], m[4]+m[5]
+		if fn == "empty" {
+			not = !not
+		}
+		if not {
+			return "not " + ref(name)
+		}
+		return ref(name)
+	}
+	convert := func(b string) string {
+		if m := echoField.FindStringSubmatch(b); m != nil {
+			return "{{index " + ref(m[1]) + ` "` + m[2] + `"}}`
+		}
+		if m := echoVar.FindStringSubmatch(b); m != nil {
+			return "{{" + ref(m[1]) + "}}"
+		}
+		if m := echoURL.FindStringSubmatch(b); m != nil {
+			return `{{site_url "` + m[1] + `"}}`
+		}
+		if m := loopRe.FindStringSubmatch(b); m != nil {
+			list, key, value := ref(m[1]), m[2], m[3]
+			vars := "$" + value
+			if key != "" {
+				vars = "$" + key + ", $" + value
+			}
+			scopes = append(scopes, []string{key, value})
+			return "{{range " + vars + " := " + list + "}}"
+		}
+		if m := ifRe.FindStringSubmatch(b); m != nil {
+			if m[1] == "" {
+				c := condition(m)
+				scopes = append(scopes, nil)
+				return "{{if " + c + "}}"
+			}
+			if len(scopes) > 0 {
+				return "{{else if " + condition(m) + "}}"
+			}
+		}
+		if len(scopes) > 0 {
+			switch {
+			case elseIfRe.MatchString(b):
+				todo++
+				return "{{else if false}}" + todoComment(b)
+			case elseRe.MatchString(b):
+				return "{{else}}"
+			case endRe.MatchString(b):
+				scopes = scopes[:len(scopes)-1]
+				return "{{end}}"
+			}
+		}
 		todo++
-		s = strings.NewReplacer("*/", "* /", "{{", "{ {", "}}", "} }").Replace(s)
-		return "{{/* TODO PHP: " + s + " */}}"
-	})
-	return src, todo
+		if openRe.MatchString(b) && !elseIfRe.MatchString(b) {
+			scopes = append(scopes, nil)
+			return "{{if false}}" + todoComment(b)
+		}
+		return todoComment(b)
+	}
+	// Kurung kurawal milik HTML/JavaScript tidak boleh dibaca sebagai tag template.
+	literal := func(s string) { out.WriteString(strings.ReplaceAll(s, "{{", `{{"{{"}}`)) }
+	last := 0
+	for _, m := range phpRe.FindAllStringIndex(src, -1) {
+		literal(src[last:m[0]])
+		out.WriteString(convert(src[m[0]:m[1]]))
+		last = m[1]
+	}
+	literal(src[last:])
+	for range scopes {
+		out.WriteString("{{end}}")
+	}
+	return out.String(), todo
 }
 
 // Valid memeriksa apakah hasil konversi bisa dibaca template Go.
@@ -175,6 +235,7 @@ func main() {
 		switch {
 		case strings.Contains(slash, "/views/"):
 			v, n := ConvertView(code)
+			v = "{{define \"content\"}}" + v + "{{end}}\n"
 			views, todos = views+1, todos+n
 			write("views/"+base+".html", v)
 			note := ""

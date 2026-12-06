@@ -1,0 +1,10 @@
+{{define "content"}}<div class="py-5 text-center">
+<h1 class="display-5 fw-bold">{{.S.app_name}}</h1>
+<p class="lead text-body-secondary mx-auto" style="max-width:40rem">{{.S.app_tagline}}</p>
+<div class="d-flex justify-content-center gap-2 mt-4">{{if .Me}}<a href="{{site_url "dashboard"}}" class="btn btn-primary btn-lg">Buka dashboard</a>{{else}}<a href="{{site_url "login"}}" class="btn btn-primary btn-lg">Masuk</a> <a href="{{site_url "register"}}" class="btn btn-outline-secondary btn-lg">Daftar</a>{{end}}</div></div>
+<div class="row g-4 mb-4">
+<div class="col-md-4"><div class="card h-100"><div class="card-body"><i class="bi bi-palette fs-2 text-primary"></i><h2 class="h5 mt-2">Bisa ditema</h2><p class="mb-0 text-body-secondary">Warna, mode terang/gelap, sudut, dan font diatur dari menu Pengaturan.</p></div></div></div>
+<div class="col-md-4"><div class="card h-100"><div class="card-body"><i class="bi bi-boxes fs-2 text-primary"></i><h2 class="h5 mt-2">Modular</h2><p class="mb-0 text-body-secondary">Controller per modul bergaya HMVC. Lihat contoh di <a href="{{site_url "example"}}">/example</a>.</p></div></div></div>
+<div class="col-md-4"><div class="card h-100"><div class="card-body"><i class="bi bi-shield-lock fs-2 text-primary"></i><h2 class="h5 mt-2">Aman sejak awal</h2><p class="mb-0 text-body-secondary">CSRF, header keamanan, pembatas login, dan hak akses per role.</p></div></div></div>
+</div>
+<p class="small text-body-secondary text-center">Ubah halaman ini di <code>application/views/welcome/index.html</code></p>{{end}}

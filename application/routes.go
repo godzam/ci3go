@@ -4,8 +4,10 @@ import (
 	"html/template"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/godzam/ci3go/system/core"
+	"github.com/godzam/ci3go/system/session"
 )
 
 func htmlSafe(s string) template.HTML { return template.HTML(s) }
@@ -23,23 +25,55 @@ func authImage(c *core.Context) template.HTMLAttr {
 	return template.HTMLAttr(`style="background-image:url('` + template.HTMLEscapeString(v) + `')"`)
 }
 
-func health(c *core.Context) {
-	c.JSON(200, map[string]string{"status": "ok"})
+func welcome(c *core.Context) {
+	c.Layout = "public"
+	c.View("welcome/index", map[string]any{})
 }
 
-// ready = /health/ready: database bisa dipakai dan migrasi sudah lengkap.
+// healthReply memakai bentuk JSON yang sama dengan aplikasi PHP.
+func healthReply(c *core.Context, checks map[string]bool, started time.Time) {
+	status, code := "ok", 200
+	for _, ok := range checks {
+		if !ok {
+			status, code = "error", 503
+		}
+	}
+	out := map[string]any{"status": status, "checks": checks, "time": time.Now().Format(time.RFC3339)}
+	if !started.IsZero() {
+		out["ms"] = time.Since(started).Milliseconds()
+		c.Header("Cache-Control", "no-store")
+	}
+	c.JSON(code, out)
+}
+
+// health = liveness. Selama menunggu pemasangan lewat /install, aplikasi tetap
+// dianggap hidup agar container tidak dimatikan sebelum sempat dipasang.
+func health(c *core.Context) {
+	checks := map[string]bool{"app": true, "database": c.DB != nil}
+	if c.DB == nil && InstallerEnabled(c.App) {
+		c.JSON(200, map[string]any{"status": "ok", "checks": checks, "time": time.Now().Format(time.RFC3339)})
+		return
+	}
+	healthReply(c, checks, time.Time{})
+}
+
+// ready = /health/ready: query, migrasi lengkap, cache, dan folder unggahan.
 func ready(c *core.Context) {
-	if c.DB == nil {
-		c.JSON(503, map[string]string{"status": "unavailable"})
-		return
+	started := time.Now()
+	checks := map[string]bool{"database": false, "migrations": false, "cache": false, "storage": false}
+	if c.DB != nil {
+		_, err := c.DB.Query("SELECT 1")
+		checks["database"] = err == nil
+		r, err := c.DB.New().Row("migrations")
+		checks["migrations"] = err == nil && r != nil && r.Int("version") >= Migrations[len(Migrations)-1].Version
 	}
-	latest := Migrations[len(Migrations)-1].Version
-	r, err := c.DB.New().Row("migrations")
-	if err != nil || r == nil || r.Int("version") < latest {
-		c.JSON(503, map[string]string{"status": "unavailable"})
-		return
+	key := "health:" + session.Token()
+	if c.App.Cache.Save(key, []byte("ok"), 10*time.Second) == nil {
+		v, ok := c.App.Cache.Get(key)
+		checks["cache"] = ok && string(v) == "ok" && c.App.Cache.Delete(key) == nil
 	}
-	c.JSON(200, map[string]string{"status": "ok"})
+	checks["storage"] = writable(c.App.UploadPath)
+	healthReply(c, checks, started)
 }
 
 func example(c *core.Context) {
@@ -54,7 +88,7 @@ func Register(a *core.App) {
 	a.Hook(installGate(a))
 	a.Controller("install/install", core.Methods{"index": install})
 
-	a.Controller("welcome", core.Methods{"index": func(c *core.Context) { c.Redirect("dashboard") }})
+	a.Controller("welcome", core.Methods{"index": welcome})
 	a.Controller("health", core.Methods{"index": health, "ready": ready})
 	a.Controller("auth/auth", core.Methods{"login": login, "register": register, "logout": logout})
 	a.Controller("auth/account", core.Methods{"forgot": forgot, "reset": reset, "verify": verifyEmail, "resend": resend})

@@ -42,7 +42,7 @@ func TestInstallWithoutDatabase(t *testing.T) {
 	v := newBrowser(t, base)
 	v.want("GET", "/login", nil, 200, "Pasang aplikasi")
 	v.want("GET", "/health", nil, 200, "ok")
-	v.want("GET", "/health/ready", nil, 503, "unavailable")
+	v.want("GET", "/health/ready", nil, 503, `"status":"error"`)
 	form := url.Values{"db_driver": {"sqlite3"}, "db_name": {"../jahat.db"}, "app_name": {"Sekolah Kita"}, "admin_name": {"Admin"},
 		"admin_email": {"admin@x.id"}, "admin_password": {"rahasia123"}, "admin_password_confirm": {"beda12345"}}
 	v.post("/install", "/install", form, 422, "Kedua password tidak sama")
