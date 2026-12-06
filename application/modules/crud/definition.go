@@ -7,6 +7,7 @@ import (
 	"github.com/godzam/ci3go/system/core"
 	db "github.com/godzam/ci3go/system/database"
 	"github.com/godzam/ci3go/system/helpers"
+	"github.com/godzam/ci3go/system/libraries"
 	"regexp"
 	"slices"
 	"strconv"
@@ -118,7 +119,7 @@ var (
 	columnTypes    = strings.Fields("id created_at updated_at csrf_token")
 	ExportFormats  = strings.Fields("csv pdf xlsx")
 	imageExts      = strings.Fields("jpg jpeg png webp gif")
-	dangerousExts  = strings.Fields("php php3 php4 php5 php7 php8 phtml phar pht phps pl py rb cgi sh bash exe dll bat cmd com msi scr js mjs html htm xhtml shtml svg swf jsp asp aspx htaccess htpasswd ini user")
+	dangerousExts  = libraries.DangerousExts
 )
 
 func HasOptions(t string) bool { return t == "select" || t == "radio" || t == "multiselect" }
