@@ -29,6 +29,10 @@ func health(c *core.Context) {
 
 // ready = /health/ready: database bisa dipakai dan migrasi sudah lengkap.
 func ready(c *core.Context) {
+	if c.DB == nil {
+		c.JSON(503, map[string]string{"status": "unavailable"})
+		return
+	}
 	latest := Migrations[len(Migrations)-1].Version
 	r, err := c.DB.New().Row("migrations")
 	if err != nil || r == nil || r.Int("version") < latest {
@@ -47,6 +51,8 @@ func example(c *core.Context) {
 func Register(a *core.App) {
 	a.Shared = shared
 	a.ErrorPage = errorPage
+	a.Hook(installGate(a))
+	a.Controller("install/install", core.Methods{"index": install})
 
 	a.Controller("welcome", core.Methods{"index": func(c *core.Context) { c.Redirect("dashboard") }})
 	a.Controller("health", core.Methods{"index": health, "ready": ready})
@@ -71,7 +77,7 @@ func Register(a *core.App) {
 	a.Controller("example/example", core.Methods{"index": example})
 
 	routes := [][2]string{
-		{"default_controller", "welcome"}, {"health/ready", "health/ready"},
+		{"default_controller", "welcome"}, {"install", "install/install/index"}, {"health/ready", "health/ready"},
 		{"login", "auth/auth/login"}, {"register", "auth/auth/register"}, {"logout", "auth/auth/logout"},
 		{"forgot-password", "auth/account/forgot"}, {"reset-password/([a-f0-9]{64})", "auth/account/reset/$1"},
 		{"verify-email/([a-f0-9]{64})", "auth/account/verify/$1"}, {"resend-verification", "auth/account/resend"},

@@ -1,16 +1,23 @@
 // Command server = index.php + console CI3.
 //
-//	go run ./cmd/server migrate
-//	go run ./cmd/server admin "Nama" email@contoh.id   (password dari env ADMIN_PASSWORD)
-//	go run ./cmd/server
+//	go run ./cmd/server                 jalankan server (belum terpasang? buka /install)
+//	go run ./cmd/server migrate         lihat "go run ./cmd/server help" untuk perintah lain
 package main
 
 import (
 	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	_ "time/tzdata"
 
@@ -52,34 +59,98 @@ func must(err error) {
 	}
 }
 
+// logTo menyalin log ke file (LOG_PATH=storage/logs) selain ke layar.
+func logTo(dir string) {
+	if dir == "" {
+		return
+	}
+	must(os.MkdirAll(dir, 0o700))
+	f, err := os.OpenFile(filepath.Join(dir, "app.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	must(err)
+	log.SetOutput(io.MultiWriter(os.Stderr, f))
+}
+
+func healthCheck(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	res, err := client.Get("http://" + net.JoinHostPort(host, port) + "/health")
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		return fmt.Errorf("status %d", res.StatusCode)
+	}
+	return nil
+}
+
 func main() {
 	loadEnv(".env")
+	logTo(os.Getenv("LOG_PATH"))
 	if tz := os.Getenv("TIMEZONE"); tz != "" {
 		loc, err := time.LoadLocation(tz)
 		must(err)
 		time.Local = loc
 	}
-	db, err := database.Open(env("DB_DRIVER", "sqlite3"), env("DB_DSN", "ci3go.db"))
-	must(err)
-	defer db.Close()
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "migrate":
-			must(application.Migrate(db))
-		case "admin":
-			pw := os.Getenv("ADMIN_PASSWORD")
-			if len(os.Args) != 4 || len(pw) < 8 {
-				log.Fatal(`pakai: ADMIN_PASSWORD=... server admin "Nama" email (password min. 8)`)
-			}
-			must(application.CreateUser(db, os.Args[2], os.Args[3], pw, "super_admin"))
-		default:
-			log.Fatal("perintah: migrate | admin")
+	args := os.Args[1:]
+	if len(args) == 1 && args[0] == "serve" {
+		args = nil
+	}
+	addr := env("ADDR", "127.0.0.1:8080")
+	baseURL := env("BASE_URL", "http://localhost:8080/")
+	if len(args) == 1 {
+		switch args[0] {
+		case "help", "-h", "--help":
+			fmt.Println(application.ConsoleHelp)
+			return
+		case "health":
+			must(healthCheck(addr))
+			return
 		}
-		log.Println("selesai")
+	}
+	app := core.New()
+	app.BaseURL = baseURL
+	app.Production = env("CI_ENV", "development") == "production"
+	app.TrustProxy = env("TRUST_PROXY", "") == "true"
+
+	// Tanpa DB_DSN dan belum ada file SQLite = belum dikonfigurasi (installer menanyakan database).
+	_, statErr := os.Stat("ci3go.db")
+	configured := os.Getenv("DB_DSN") != "" || statErr == nil
+	var db *database.DB
+	var err error
+	if len(args) > 0 || configured || !application.InstallerEnabled(app) {
+		db, err = database.Open(env("DB_DRIVER", "sqlite3"), env("DB_DSN", "ci3go.db"))
+		if err != nil {
+			if len(args) > 0 || !application.InstallerEnabled(app) {
+				log.Fatal(err)
+			}
+			log.Printf("database belum bisa dipakai: %v (buka /install)", err)
+			db = nil
+		}
+	}
+	if len(args) > 0 {
+		err := application.Console(db, baseURL, args, os.Stdout)
+		must(errors.Join(err, db.Close()))
 		return
 	}
+	if db != nil && os.Getenv("AUTO_MIGRATE") == "true" {
+		must(application.MigrateLocked(db))
+	}
+	app.DB = db
+
 	var store cache.Store
-	switch d := env("SESSION_DRIVER", "files"); d {
+	driver := env("SESSION_DRIVER", "files")
+	if driver == "database" && db == nil {
+		log.Print("SESSION_DRIVER=database butuh database; sementara memakai file")
+		driver = "files"
+	}
+	switch driver {
 	case "files":
 		store, err = cache.NewFile(env("SESSION_PATH", "storage/sessions"))
 	case "database":
@@ -89,14 +160,9 @@ func main() {
 	case "memory":
 		store = cache.NewMemory()
 	default:
-		log.Fatalf("SESSION_DRIVER %q tidak dikenal", d)
+		log.Fatalf("SESSION_DRIVER %q tidak dikenal", driver)
 	}
 	must(err)
-	app := core.New()
-	app.DB = db
-	app.BaseURL = env("BASE_URL", "http://localhost:8080/")
-	app.Production = env("CI_ENV", "development") == "production"
-	app.TrustProxy = env("TRUST_PROXY", "") == "true"
 	app.Sessions = &session.Manager{Store: store, Cookie: "ci3go_session", TTL: 2 * time.Hour,
 		Secure: strings.HasPrefix(app.BaseURL, "https://")}
 	application.Register(app)
@@ -104,8 +170,25 @@ func main() {
 		must(app.LegacyPHP(u))
 		app.GoPaths = strings.Split(env("GO_PATHS", "health"), ",")
 	}
-	addr := env("ADDR", "127.0.0.1:8080")
-	log.Println("listen", addr)
 	srv := &http.Server{Addr: addr, Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
-	must(srv.ListenAndServe())
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-stop.Done()
+		ctx, c := context.WithTimeout(context.Background(), 20*time.Second)
+		defer c()
+		if err := srv.Shutdown(ctx); err != nil {
+			log.Printf("berhenti: %v", err)
+		}
+	}()
+	log.Println("listen", addr)
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+	<-done
+	if d := app.Database(); d != nil {
+		must(d.Close())
+	}
 }

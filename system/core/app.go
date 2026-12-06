@@ -20,6 +20,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/godzam/ci3go/system/cache"
@@ -49,6 +50,7 @@ type App struct {
 	controllers map[string]Methods
 	routes      []route
 	hooks       []func(c *Context) bool
+	late        atomic.Pointer[database.DB]
 	fallback    http.Handler
 	// GoPaths: saat LegacyPHP aktif, hanya awalan URL ini yang ditangani Go.
 	GoPaths []string
@@ -181,8 +183,8 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	head.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
 	r.Body = http.MaxBytesReader(w, r.Body, a.MaxBody)
 	c := &Context{App: a, W: w, R: r, Args: args, status: 200, Path: uri, Started: started}
-	if a.DB != nil {
-		c.DB = a.DB.WithContext(r.Context())
+	if d := a.Database(); d != nil {
+		c.DB = d.WithContext(r.Context())
 		if !a.Production {
 			c.DB = c.DB.WithLogger(func(q string, d time.Duration) { c.Queries = append(c.Queries, QueryLog{q, d}) })
 		}
@@ -524,3 +526,14 @@ func (c *Context) PostAll(k string) []string {
 // Stream mengirim respons besar (mis. export) langsung ke klien setelah header,
 // tanpa ditampung di memori. fn dipanggil sesudah handler selesai.
 func (c *Context) Stream(fn func(io.Writer) error) { c.stream = fn }
+
+// Database mengembalikan koneksi yang dipakai request baru.
+func (a *App) Database() *database.DB {
+	if d := a.late.Load(); d != nil {
+		return d
+	}
+	return a.DB
+}
+
+// SetDatabase memasang koneksi saat server sudah jalan (dipakai installer).
+func (a *App) SetDatabase(d *database.DB) { a.late.Store(d) }

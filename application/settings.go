@@ -149,6 +149,9 @@ func loadSettings(c *core.Context) map[string]string {
 	for _, s := range all {
 		out[s.Name] = s.def()
 	}
+	if c.DB == nil { // belum terpasang: pakai nilai bawaan
+		return out
+	}
 	if rows, err := c.DB.Get("settings"); err == nil {
 		stored := map[string]string{}
 		for _, r := range rows {

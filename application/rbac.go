@@ -77,7 +77,7 @@ func allPermissions(c *core.Context) []string {
 // currentUser membaca ulang user dari database sekali per request.
 func currentUser(c *core.Context) db.Row {
 	id := c.Session.Userdata("user_id")
-	if id == "" {
+	if id == "" || c.DB == nil {
 		return nil
 	}
 	if u, ok := c.Cache["user:"+id].(db.Row); ok {

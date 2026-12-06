@@ -1,0 +1,50 @@
+# docker compose up -d --build, lalu buka http://localhost:8080/ (halaman pemasangan muncul sekali).
+# Ganti semua password sebelum dipakai di server sungguhan.
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      BASE_URL: http://localhost:8080/
+      TIMEZONE: Asia/Jakarta
+      DB_DRIVER: mysqli
+      DB_DSN: app:ganti-password-ini@tcp(db:3306)/app?parseTime=true&loc=Local
+      AUTO_MIGRATE: "true"
+      # Installer menutup sendiri setelah ada akun pertama. Matikan bila tidak dipakai.
+      INSTALLER_ENABLED: "true"
+      SESSION_DRIVER: database
+    volumes:
+      - uploads:/app/uploads
+      - storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: mariadb:11
+    environment:
+      MARIADB_DATABASE: app
+      MARIADB_USER: app
+      MARIADB_PASSWORD: ganti-password-ini
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # Opsional: docker compose --profile redis up, lalu set SESSION_DRIVER=redis
+  # dan REDIS_URL=redis://redis:6379/0 pada app.
+  redis:
+    image: redis:7-alpine
+    profiles: ["redis"]
+
+volumes:
+  db_data:
+  uploads:
+  storage:
