@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -191,7 +192,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p := recover(); p != nil {
 			log.Printf("panic %s %s: %v\n%s", r.Method, r.URL.Path, p, debug.Stack())
 			c.body.Reset()
-			c.status, c.redirect = 500, ""
+			c.status, c.redirect, c.stream = 500, "", nil
 			c.W.Header().Del("Content-Disposition")
 			c.W.Header().Set("Content-Type", "text/html; charset=utf-8")
 			c.body.WriteString("<!doctype html><meta name=viewport content='width=device-width'><h1>500</h1><p>Terjadi kesalahan pada server.</p>")
@@ -316,6 +317,7 @@ type Context struct {
 	Cache    map[string]any // cache per request
 	CSPExtra string         // origin tambahan untuk script/frame (mis. Turnstile)
 	body     bytes.Buffer
+	stream   func(io.Writer) error
 	status   int
 	redirect string
 }
@@ -343,6 +345,12 @@ func (c *Context) flush() {
 		c.W.Header().Set("Content-Type", "text/html; charset=utf-8")
 	}
 	c.W.WriteHeader(c.status)
+	if c.stream != nil {
+		if err := c.stream(c.W); err != nil {
+			log.Printf("kirim aliran %s: %v", c.R.URL.Path, err)
+		}
+		return
+	}
 	if _, err := c.W.Write(c.body.Bytes()); err != nil {
 		log.Printf("kirim respons: %v", err)
 	}
@@ -395,7 +403,7 @@ func (c *Context) JSON(code int, v any) {
 
 func (c *Context) Abort(code int, msg string) {
 	c.body.Reset()
-	c.status, c.redirect = code, ""
+	c.status, c.redirect, c.stream = code, "", nil
 	if strings.Contains(c.R.Header.Get("Accept"), "application/json") {
 		c.JSON(code, map[string]string{"error": msg})
 		return
@@ -512,3 +520,7 @@ func (c *Context) PostAll(k string) []string {
 	c.R.PostFormValue(k) // memastikan form sudah diurai
 	return c.R.PostForm[k]
 }
+
+// Stream mengirim respons besar (mis. export) langsung ke klien setelah header,
+// tanpa ditampung di memori. fn dipanggil sesudah handler selesai.
+func (c *Context) Stream(fn func(io.Writer) error) { c.stream = fn }

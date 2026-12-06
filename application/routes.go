@@ -64,7 +64,8 @@ func Register(a *core.App) {
 		"edit": Require("menus.edit", menuForm), "delete": Require("menus.delete", menuDelete), "reorder": Require("menus.edit", menuReorder)})
 	a.Controller("pages/pages", core.Methods{"index": Require("pages.view", pagesIndex), "create": Require("pages.create", pageForm),
 		"edit": Require("pages.edit", pageForm), "delete": Require("pages.delete", pageDelete), "view": pageView})
-	a.Controller("generator/module_generator", core.Methods{"index": superOnly(generator), "delete": superOnly(generatorDelete)})
+	a.Controller("generator/module_generator", core.Methods{"index": superOnly(generator), "create": superOnly(generatorCreate),
+		"edit": superOnly(generatorEdit), "delete": superOnly(generatorDelete)})
 	a.Controller("crud/crud", core.Methods{"index": RequireLogin(crudIndex), "form": RequireLogin(crudForm),
 		"delete": RequireLogin(crudDelete), "export": RequireLogin(crudExport)})
 	a.Controller("example/example", core.Methods{"index": example})
@@ -88,11 +89,14 @@ func Register(a *core.App) {
 		{"admin/pages/edit/(:num)", "pages/pages/edit/$1"}, {"admin/pages/delete/(:num)", "pages/pages/delete/$1"},
 		{"page/([a-z0-9][a-z0-9-]{0,149})", "pages/pages/view/$1"},
 		{"admin/generator", "generator/module_generator/index"},
+		{"admin/generator/create", "generator/module_generator/create"},
+		{"admin/generator/edit/([a-z][a-z0-9_]*)", "generator/module_generator/edit/$1"},
 		{"admin/generator/delete/([a-z][a-z0-9_]*)", "generator/module_generator/delete/$1"},
 		{"admin/c/([a-z][a-z0-9_]*)", "crud/crud/index/$1"}, {"admin/c/([a-z][a-z0-9_]*)/form", "crud/crud/form/$1"},
 		{"admin/c/([a-z][a-z0-9_]*)/form/(:num)", "crud/crud/form/$1/$2"},
 		{"admin/c/([a-z][a-z0-9_]*)/delete/(:num)", "crud/crud/delete/$1/$2"},
 		{"admin/c/([a-z][a-z0-9_]*)/export", "crud/crud/export/$1"},
+		{"admin/c/([a-z][a-z0-9_]*)/export/(csv|xlsx|pdf)", "crud/crud/export/$1/$2"},
 	}
 	for _, r := range routes {
 		a.Route(r[0], r[1])

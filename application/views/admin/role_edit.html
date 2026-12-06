@@ -1,2 +1,0 @@
-{{define "content"}}<h1>Izin: {{index .Role "name"}}</h1><form method="post"><input type="hidden" name="csrf_token" value="{{.CSRF}}">
-{{range .All}}<label><input type="checkbox" name="permission" value="{{.}}" {{if index $.Checked .}}checked{{end}}> {{.}}</label><br>{{end}}<button>Simpan</button></form>{{end}}

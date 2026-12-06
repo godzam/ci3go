@@ -1,0 +1,46 @@
+{{define "content"}}<form method="post">{{template "csrf" .CSRF}}<input type="hidden" name="count" value="{{len .Fields}}">
+<button class="visually-hidden" name="op" value="save" tabindex="-1" aria-hidden="true">Simpan</button>
+<div class="card mb-3"><div class="card-body row g-3">
+<div class="col-md-3"><label class="form-label" for="slug">Key modul</label><input class="form-control" id="slug" name="slug" value="{{.M.Slug}}" placeholder="buku" pattern="[a-z][a-z0-9_]{1,29}"{{if .Editing}} readonly{{else}} required{{end}}></div>
+<div class="col-md-3"><label class="form-label" for="table">Nama tabel</label><input class="form-control" id="table" name="table" value="{{.M.Table}}" placeholder="(sama dengan key)"{{if .Editing}} readonly{{end}}></div>
+<div class="col-md-3"><label class="form-label" for="title">Judul</label><input class="form-control" id="title" name="title" value="{{.M.Title}}" maxlength="60" required></div>
+<div class="col-md-3"><label class="form-label" for="icon">Ikon Bootstrap</label><input class="form-control" id="icon" name="icon" value="{{.M.Icon}}"></div>
+<div class="col-md-6"><div class="form-label">Aksi</div>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="actions" value="create"{{if .Checks.create}} checked{{end}}> <span class="form-check-label">Tambah</span></label>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="actions" value="edit"{{if .Checks.edit}} checked{{end}}> <span class="form-check-label">Ubah</span></label>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="actions" value="delete"{{if .Checks.delete}} checked{{end}}> <span class="form-check-label">Hapus</span></label></div>
+<div class="col-md-6"><div class="form-label">Export</div>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="export" value="csv"{{if .Checks.csv}} checked{{end}}> <span class="form-check-label">CSV</span></label>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="export" value="xlsx"{{if .Checks.xlsx}} checked{{end}}> <span class="form-check-label">Excel</span></label>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="export" value="pdf"{{if .Checks.pdf}} checked{{end}}> <span class="form-check-label">PDF</span></label></div></div></div>
+{{range $g := .Fields}}{{$p := printf "f%d_" $g.I}}{{$f := $g.F}}<div class="card mb-3"><div class="card-body row g-2">
+<div class="col-12 d-flex justify-content-between align-items-center"><strong>Kolom {{if $f.Name}}{{$f.Name}}{{else}}baru{{end}}</strong><div class="d-flex gap-1">
+<button class="btn btn-sm btn-outline-secondary" name="op" value="up:{{$g.I}}" formnovalidate aria-label="Naik"><i class="bi bi-arrow-up"></i></button>
+<button class="btn btn-sm btn-outline-secondary" name="op" value="down:{{$g.I}}" formnovalidate aria-label="Turun"><i class="bi bi-arrow-down"></i></button>
+{{if not $g.Locked}}<button class="btn btn-sm btn-outline-danger" name="op" value="remove:{{$g.I}}" formnovalidate aria-label="Buang"><i class="bi bi-x-lg"></i></button>{{end}}</div></div>
+<div class="col-md-4"><label class="form-label small">Nama kolom</label><input class="form-control" name="{{$p}}name" value="{{$f.Name}}" placeholder="judul_buku" aria-label="Nama kolom"{{if $g.Locked}} readonly{{end}}></div>
+<div class="col-md-4"><label class="form-label small">Label</label><input class="form-control" name="{{$p}}label" value="{{$f.Label}}" maxlength="60" aria-label="Label"></div>
+<div class="col-md-4"><label class="form-label small">Tipe</label>{{if $g.Locked}}<input class="form-control" name="{{$p}}type" value="{{$f.Type}}" readonly aria-label="Tipe">{{else}}<select class="form-select" name="{{$p}}type" aria-label="Tipe">{{range $.Types}}<option{{if eq . $f.Type}} selected{{end}}>{{.}}</option>{{end}}</select>{{end}}</div>
+<div class="col-12"><label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="{{$p}}required" value="1"{{if $f.Required}} checked{{end}}> <span class="form-check-label">Wajib</span></label>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="{{$p}}unique" value="1"{{if $f.Unique}} checked{{end}}> <span class="form-check-label">Unik</span></label>
+<label class="form-check form-check-inline"><input class="form-check-input" type="checkbox" name="{{$p}}list" value="1"{{if $f.List}} checked{{end}}> <span class="form-check-label">Tampil di tabel</span></label></div>
+<details class="col-12"><summary class="small">Pengaturan lanjutan (pilihan, upload, batas, aturan)</summary><div class="row g-2 mt-1">
+<div class="col-12"><input class="form-control" name="{{$p}}help" value="{{$f.Help}}" placeholder="Teks bantuan" maxlength="200" aria-label="Teks bantuan"></div>
+<div class="col-6 col-md-3"><label class="form-label small">Panjang maks. (teks)</label><input class="form-control" type="number" name="{{$p}}maxlength" value="{{if $f.MaxLength}}{{$f.MaxLength}}{{end}}" aria-label="Panjang maksimum"></div>
+<div class="col-6 col-md-3"><label class="form-label small">Min (angka)</label><input class="form-control" name="{{$p}}min" value="{{$g.Min}}" inputmode="decimal" aria-label="Minimum"></div>
+<div class="col-6 col-md-3"><label class="form-label small">Max (angka)</label><input class="form-control" name="{{$p}}max" value="{{$g.Max}}" inputmode="decimal" aria-label="Maksimum"></div>
+<div class="col-6 col-md-3"><label class="form-label small">Min. karakter (password)</label><input class="form-control" type="number" name="{{$p}}min_length" value="{{if $f.MinLength}}{{$f.MinLength}}{{end}}" aria-label="Minimum karakter password"></div>
+<div class="col-12">{{if and $g.Locked (eq $f.Type "number")}}{{if $f.Integer}}<input type="hidden" name="{{$p}}integer" value="1">Bilangan bulat{{else}}Bilangan desimal{{end}}{{else}}<label class="form-check"><input class="form-check-input" type="checkbox" name="{{$p}}integer" value="1"{{if $f.Integer}} checked{{end}}> <span class="form-check-label">Angka bulat saja</span></label>{{end}}</div>
+<div class="col-md-3"><label class="form-label small">Sumber pilihan</label><select class="form-select" name="{{$p}}mode" aria-label="Sumber pilihan"><option value="static">Daftar tetap</option><option value="table"{{if eq $g.O.Mode "table"}} selected{{end}}>Dari tabel</option></select></div>
+<div class="col-md-9"><label class="form-label small">Daftar pilihan (satu per baris, boleh nilai|Label)</label><textarea class="form-control" name="{{$p}}items" rows="3" aria-label="Daftar pilihan">{{$g.Items}}</textarea></div>
+<div class="col-md-4"><input class="form-control" name="{{$p}}table" value="{{$g.O.Table}}" placeholder="Tabel sumber" aria-label="Tabel sumber"></div>
+<div class="col-6 col-md-4"><input class="form-control" name="{{$p}}value_column" value="{{$g.O.ValueColumn}}" placeholder="Kolom nilai" aria-label="Kolom nilai"></div>
+<div class="col-6 col-md-4"><input class="form-control" name="{{$p}}label_column" value="{{$g.O.LabelColumn}}" placeholder="Kolom label" aria-label="Kolom label"></div>
+<div class="col-md-6"><label class="form-label small">Ekstensi file (gambar/file)</label><input class="form-control" name="{{$p}}types" value="{{$g.UploadTypes}}" placeholder="kosong = bawaan" aria-label="Ekstensi"></div>
+<div class="col-4 col-md-2"><label class="form-label small">Maks. KB</label><input class="form-control" type="number" name="{{$p}}max_kb" value="{{if $g.MaxKB}}{{$g.MaxKB}}{{end}}" aria-label="Ukuran maksimum KB"></div>
+<div class="col-4 col-md-2"><label class="form-label small">Lebar maks.</label><input class="form-control" type="number" name="{{$p}}max_width" value="{{$g.Width}}" aria-label="Lebar maksimum"></div>
+<div class="col-4 col-md-2"><label class="form-label small">Kualitas</label><input class="form-control" type="number" name="{{$p}}quality" value="{{$g.Quality}}" aria-label="Kualitas"></div>
+<div class="col-12"><div class="form-label small mb-1">Aturan validasi tambahan</div><input type="hidden" name="{{$p}}rules" value="{{len $g.Rules}}">
+{{range $j, $r := $g.Rules}}{{$q := printf "%sr%d_" $p $j}}<div class="row g-1 mb-1"><div class="col-md-4"><select class="form-select form-select-sm" name="{{$q}}rule" aria-label="Aturan"><option value="">- aturan -</option>{{range $.RuleChoices}}<option value="{{.Key}}"{{if eq .Key $r.Rule}} selected{{end}}>{{.Label}}</option>{{end}}</select></div><div class="col-md-3"><input class="form-control form-control-sm" name="{{$q}}param" value="{{$r.Param}}" placeholder="parameter" aria-label="Parameter"></div><div class="col-md-5"><input class="form-control form-control-sm" name="{{$q}}message" value="{{$r.Message}}" placeholder="pesan (opsional)" maxlength="200" aria-label="Pesan"></div></div>{{end}}</div>
+</div></details></div></div>{{end}}
+<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-primary" name="op" value="add" formnovalidate><i class="bi bi-plus-lg me-1"></i>Tambah kolom</button><button class="btn btn-primary" name="op" value="save">Simpan modul</button><a class="btn btn-outline-secondary" href="{{site_url "admin/generator"}}">Batal</a></div></form>{{end}}

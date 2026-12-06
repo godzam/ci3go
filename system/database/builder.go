@@ -188,7 +188,11 @@ func (q *Query) WhereNotIn(f string, v any) *Query { return q.in("AND", "NOT ", 
 
 func (q *Query) like(conj, field, match string) *Query {
 	e := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(match)
-	return q.add(conj, "LOWER("+q.ident(field)+") LIKE LOWER(?) ESCAPE '!'", []any{"%" + e + "%"})
+	column := q.ident(field)
+	if q.db.Driver == "postgre" { // PostgreSQL tidak bisa LIKE pada angka/tanggal tanpa cast
+		column = "CAST(" + column + " AS TEXT)"
+	}
+	return q.add(conj, "LOWER("+column+") LIKE LOWER(?) ESCAPE '!'", []any{"%" + e + "%"})
 }
 func (q *Query) Like(f, m string) *Query   { return q.like("AND", f, m) }
 func (q *Query) OrLike(f, m string) *Query { return q.like("OR", f, m) }
