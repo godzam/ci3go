@@ -26,7 +26,11 @@ type DB struct {
 	ex     executor
 	ctx    context.Context
 	logger func(string, time.Duration)
+	cache  *queryCache
+	tx     bool
 }
+
+func (d *DB) inTransaction() bool { return d.tx }
 
 // WithLogger mencatat setiap query (untuk toolbar development).
 func (d *DB) WithLogger(f func(string, time.Duration)) *DB { c := *d; c.logger = f; return &c }
@@ -80,7 +84,7 @@ func (d *DB) Transaction(fn func(tx *DB) error) error {
 	}
 	defer tx.Rollback()
 	c := *d
-	c.ex = tx
+	c.ex, c.tx = tx, true
 	if err := fn(&c); err != nil {
 		return err
 	}
@@ -134,6 +138,12 @@ func (r Row) Int(k string) int64 {
 
 // Query = $this->db->query($sql, $binds)->result().
 func (d *DB) Query(q string, args ...any) ([]Row, error) {
+	key := d.cacheKey(q, args)
+	if key != "" {
+		if rows, ok := d.cacheLoad(key); ok {
+			return rows, nil
+		}
+	}
 	defer d.trace(q, time.Now())
 	rows, err := d.ex.QueryContext(d.ctx, d.rebind(q), args...)
 	if err != nil {
@@ -164,7 +174,13 @@ func (d *DB) Query(q string, args ...any) ([]Row, error) {
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if key != "" {
+		d.cacheSave(key, out)
+	}
+	return out, nil
 }
 
 func (d *DB) TableExists(table string) bool {

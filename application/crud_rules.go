@@ -79,38 +79,9 @@ var patterns = map[string]*regexp.Regexp{
 	"is_natural_no_zero": regexp.MustCompile(`^[0-9]*[1-9][0-9]*$`),
 }
 
-// phpRegex menerjemahkan pola berpembatas gaya PHP ("/^a+$/i") ke RE2.
-func phpRegex(p string) (*regexp.Regexp, bool) {
-	if len(p) < 3 || len(p) > 300 {
-		return nil, false
-	}
-	open := p[0]
-	closer, ok := map[byte]byte{'/': '/', '#': '#', '~': '~', '!': '!', '%': '%', '@': '@', '(': ')', '{': '}', '[': ']'}[open]
-	end := strings.LastIndexByte(p, closer)
-	if !ok || end < 1 {
-		return nil, false
-	}
-	flags := ""
-	for _, f := range p[end+1:] {
-		switch f {
-		case 'i', 'm', 's':
-			flags += string(f)
-		case 'u', 'D':
-		default:
-			return nil, false
-		}
-	}
-	body := strings.ReplaceAll(p[1:end], `\`+string(open), string(open))
-	if flags != "" {
-		body = "(?" + flags + ")" + body
-	}
-	re, err := regexp.Compile(body)
-	return re, err == nil
-}
-
 func knownRule(r Rule) bool {
 	if r.Rule == "regex" {
-		_, ok := phpRegex(r.Param)
+		_, ok := helpers.PHPRegex(r.Param)
 		return ok
 	}
 	_, builtin := builtinRules[r.Rule]
@@ -154,7 +125,7 @@ func checkRules(f CrudField, names []string) ([]Rule, []string) {
 		case "field":
 			ok = r.Param != f.Name && slices.Contains(names, r.Param)
 		case "regex":
-			_, ok = phpRegex(r.Param)
+			_, ok = helpers.PHPRegex(r.Param)
 		default:
 			ok = r.Param != "" && utf8.RuneCountInString(r.Param) <= 200
 		}
@@ -226,7 +197,7 @@ func applyRules(m *Module, f CrudField, v string, input func(string) string) str
 		failed := false
 		switch {
 		case r.Rule == "regex":
-			re, ok := phpRegex(r.Param)
+			re, ok := helpers.PHPRegex(r.Param)
 			failed, message = !ok || !re.MatchString(v), "Format "+f.Label+" tidak sesuai."
 		case r.Rule == "matches" || r.Rule == "differs":
 			same := v == strings.TrimSpace(input(r.Param))

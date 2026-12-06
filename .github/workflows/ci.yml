@@ -33,6 +33,12 @@ jobs:
         options: >-
           --health-cmd="pg_isready -U postgres"
           --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+      memcached:
+        image: memcached:1.6
+        ports: ["11211:11211"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -44,6 +50,8 @@ jobs:
       - run: go build ./...
       - name: Test
         env:
+          MEMCACHED_TEST: 127.0.0.1:11211
+          REDIS_TEST: redis://127.0.0.1:6379/0
           TEST_DB_DRIVER: ${{ matrix.db }}
           TEST_DB_DSN: ${{ matrix.db == 'mysqli' && 'root:root@tcp(127.0.0.1:3306)/ci3test?parseTime=true&loc=Local' || matrix.db == 'postgre' && 'postgres://postgres:root@127.0.0.1:5432/ci3test?sslmode=disable' || '' }}
           TEST_DB_SERVER: ${{ matrix.db == 'mysqli' && '127.0.0.1:3306 root root' || matrix.db == 'postgre' && '127.0.0.1:5432 postgres root' || '' }}

@@ -1,4 +1,4 @@
-// Package cache = driver cache CI3: file, redis, memory (pengganti apc/apcu/wincache), dummy.
+// Package cache = driver cache CI3: file, redis, memcached, memory (pengganti apc/apcu/wincache), dummy.
 package cache
 
 import (

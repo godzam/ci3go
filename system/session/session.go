@@ -70,6 +70,15 @@ func (s *Session) UnsetUserdata(k string)    { delete(s.d.Values, k); s.dirty = 
 func (s *Session) SetFlashdata(k, v string)  { s.d.Flash[k] = v; s.dirty = true }
 func (s *Session) Flashdata(k string) string { return s.old[k] }
 
+// Anonymous true bila session tidak menyimpan data selain token CSRF.
+func (s *Session) Anonymous() bool {
+	n := len(s.d.Values)
+	if _, ok := s.d.Values["_csrf"]; ok {
+		n--
+	}
+	return n == 0 && len(s.d.Flash) == 0 && len(s.old) == 0
+}
+
 // Regenerate = sess_regenerate(TRUE). Wajib setelah login.
 func (s *Session) Regenerate() {
 	s.destroyed = append(s.destroyed, s.id)

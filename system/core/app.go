@@ -63,6 +63,8 @@ type App struct {
 	Cache                 cache.Store // $this->cache
 	Funcs                 template.FuncMap
 	cache                 sync.Map
+	CSRFExclude           []string // = csrf_exclude_uris, mis. "api/*"
+	mounts                []mount
 }
 
 func New() *App {
@@ -168,6 +170,11 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	started := time.Now()
 	uri := strings.Trim(r.URL.Path, "/")
+	if m := a.mounted(uri); m != nil {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		m.ServeHTTP(w, r)
+		return
+	}
 	h, args := a.resolve(r.Method, uri)
 	if a.fallback != nil && !a.ownedByGo(uri) {
 		h = nil
@@ -215,7 +222,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.Abort(404, "Halaman tidak ditemukan.")
 		return
 	}
-	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" {
+	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" && !a.csrfExcluded(uri) {
 		token := r.Header.Get("X-CSRF-Token")
 		if token == "" {
 			token = r.PostFormValue("csrf_token")

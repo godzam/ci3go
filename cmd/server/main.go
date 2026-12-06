@@ -157,6 +157,8 @@ func main() {
 		store, err = session.NewDBStore(db)
 	case "redis":
 		store, err = cache.NewRedis(env("REDIS_URL", "redis://127.0.0.1:6379/0"), "ci3go:")
+	case "memcached":
+		store, err = cache.NewMemcached(env("MEMCACHED_SERVERS", "127.0.0.1:11211"), "ci3go:")
 	case "memory":
 		store = cache.NewMemory()
 	default:

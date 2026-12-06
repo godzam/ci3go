@@ -30,6 +30,8 @@ type Query struct {
 	wheres, havings       []cond
 	limit, offset         int
 	distinct, groupOpened bool
+	selArgs, fromArgs     []any
+	fromSQL               string
 	err                   error
 }
 
@@ -107,7 +109,7 @@ func (q *Query) Select(cols ...string) *Query {
 	return q
 }
 func (q *Query) Distinct() *Query     { q.distinct = true; return q }
-func (q *Query) From(t string) *Query { q.table = t; return q }
+func (q *Query) From(t string) *Query { q.table, q.fromSQL = t, ""; return q }
 
 func (q *Query) Join(table, on string, kind ...string) *Query {
 	k := ""
@@ -185,23 +187,54 @@ func (q *Query) in(conj, not, field string, values any) *Query {
 func (q *Query) WhereIn(f string, v any) *Query    { return q.in("AND", "", f, v) }
 func (q *Query) OrWhereIn(f string, v any) *Query  { return q.in("OR", "", f, v) }
 func (q *Query) WhereNotIn(f string, v any) *Query { return q.in("AND", "NOT ", f, v) }
+func (q *Query) OrWhereNotIn(f string, v any) *Query {
+	return q.in("OR", "NOT ", f, v)
+}
 
-func (q *Query) like(conj, field, match string) *Query {
+func (q *Query) like(conj, not, field, match string, side ...string) *Query {
 	e := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(match)
+	before, after := "%", "%"
+	if len(side) > 0 {
+		switch side[0] {
+		case "before":
+			after = ""
+		case "after":
+			before = ""
+		case "none":
+			before, after = "", ""
+		case "both", "":
+		default:
+			q.err = fmt.Errorf("database: posisi like tidak valid: %q", side[0])
+		}
+	}
 	column := q.ident(field)
 	if q.db.Driver == "postgre" { // PostgreSQL tidak bisa LIKE pada angka/tanggal tanpa cast
 		column = "CAST(" + column + " AS TEXT)"
 	}
-	return q.add(conj, "LOWER("+column+") LIKE LOWER(?) ESCAPE '!'", []any{"%" + e + "%"})
+	return q.add(conj, "LOWER("+column+") "+not+"LIKE LOWER(?) ESCAPE '!'", []any{before + e + after})
 }
-func (q *Query) Like(f, m string) *Query   { return q.like("AND", f, m) }
-func (q *Query) OrLike(f, m string) *Query { return q.like("OR", f, m) }
 
-func (q *Query) GroupStart() *Query {
-	q.add("AND", "(", nil)
+// Like: side opsional "both" (bawaan), "before", "after", "none".
+func (q *Query) Like(f, m string, side ...string) *Query { return q.like("AND", "", f, m, side...) }
+func (q *Query) OrLike(f, m string, side ...string) *Query {
+	return q.like("OR", "", f, m, side...)
+}
+func (q *Query) NotLike(f, m string, side ...string) *Query {
+	return q.like("AND", "NOT ", f, m, side...)
+}
+func (q *Query) OrNotLike(f, m string, side ...string) *Query {
+	return q.like("OR", "NOT ", f, m, side...)
+}
+
+func (q *Query) group(conj, open string) *Query {
+	q.add(conj, open, nil)
 	q.groupOpened = true
 	return q
 }
+func (q *Query) GroupStart() *Query      { return q.group("AND", "(") }
+func (q *Query) OrGroupStart() *Query    { return q.group("OR", "(") }
+func (q *Query) NotGroupStart() *Query   { return q.group("AND", "NOT (") }
+func (q *Query) OrNotGroupStart() *Query { return q.group("OR", "NOT (") }
 func (q *Query) GroupEnd() *Query {
 	q.wheres = append(q.wheres, cond{"", ")", nil})
 	q.groupOpened = false
@@ -214,7 +247,10 @@ func (q *Query) GroupBy(cols ...string) *Query {
 	}
 	return q
 }
-func (q *Query) Having(f string, v any) *Query {
+func (q *Query) Having(f string, v any) *Query   { return q.having("AND", f, v) }
+func (q *Query) OrHaving(f string, v any) *Query { return q.having("OR", f, v) }
+
+func (q *Query) having(conj, f string, v any) *Query {
 	p := strings.Fields(f)
 	var s string
 	var a []any
@@ -231,7 +267,6 @@ func (q *Query) Having(f string, v any) *Query {
 	} else {
 		s, a = q.compare(f, v)
 	}
-	conj := "AND"
 	if len(q.havings) == 0 {
 		conj = ""
 	}
@@ -278,11 +313,17 @@ func (q *Query) SQL() (string, []any, error) {
 	if q.distinct {
 		s += "DISTINCT "
 	}
-	s += cols + " FROM " + q.aliased(q.table)
+	args := append([]any{}, q.selArgs...)
+	from := q.fromSQL
+	if from == "" {
+		from = q.aliased(q.table)
+	} else {
+		args = append(args, q.fromArgs...)
+	}
+	s += cols + " FROM " + from
 	if len(q.joins) > 0 {
 		s += " " + strings.Join(q.joins, " ")
 	}
-	var args []any
 	if len(q.wheres) > 0 {
 		w, a := render(q.wheres)
 		s, args = s+" WHERE"+w, append(args, a...)

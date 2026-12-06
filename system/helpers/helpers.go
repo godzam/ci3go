@@ -128,6 +128,8 @@ func FuncMap() template.FuncMap {
 	return template.FuncMap{
 		"url_title": URLTitle, "character_limiter": CharacterLimiter, "word_limiter": WordLimiter,
 		"byte_format": ByteFormat, "humanize": Humanize, "strip_tags": StripTags,
+		"highlight_phrase": HighlightPhrase, "ellipsize": Ellipsize, "auto_typography": AutoTypography, "auto_link": AutoLink,
+		"alternator": Alternator, "plural": Plural, "singular": Singular, "ordinal": Ordinal, "timespan": Timespan,
 	}
 }
 

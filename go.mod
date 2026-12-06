@@ -3,8 +3,10 @@ module github.com/godzam/ci3go
 go 1.26.0
 
 require (
+	github.com/bradfitz/gomemcache v0.0.0-20260422231931-4d751bb6e37c
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jlaffaye/ftp v0.2.4
 	github.com/redis/go-redis/v9 v9.24.1
 	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.48.0

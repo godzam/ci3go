@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -196,3 +197,77 @@ func (d *DB) Migrate(list []Migration) error {
 	}
 	return nil
 }
+
+func (d *DB) alter(table string, build func(q *Query, name string) (string, error)) error {
+	q := d.New()
+	name := q.ident(table)
+	s, err := build(q, name)
+	if err := errors.Join(err, q.err); err != nil {
+		return err
+	}
+	_, err = d.Exec(s)
+	return err
+}
+
+// DropColumn = dbforge->drop_column().
+func (d *DB) DropColumn(table, column string) error {
+	return d.alter(table, func(q *Query, name string) (string, error) {
+		return "ALTER TABLE " + name + " DROP COLUMN " + q.ident(column), nil
+	})
+}
+
+func (d *DB) RenameColumn(table, from, to string) error {
+	return d.alter(table, func(q *Query, name string) (string, error) {
+		return "ALTER TABLE " + name + " RENAME COLUMN " + q.ident(from) + " TO " + q.ident(to), nil
+	})
+}
+
+// RenameTable = dbforge->rename_table().
+func (d *DB) RenameTable(from, to string) error {
+	return d.alter(from, func(q *Query, name string) (string, error) {
+		return "ALTER TABLE " + name + " RENAME TO " + q.ident(to), nil
+	})
+}
+
+// ModifyColumn = dbforge->modify_column(). SQLite tidak mendukung ubah tipe kolom.
+// Di PostgreSQL hanya tipe dan NULL/NOT NULL yang diubah.
+func (d *DB) ModifyColumn(table string, f Field) error {
+	if d.Driver == "sqlite3" {
+		return errors.New("forge: SQLite tidak mendukung modify column")
+	}
+	return d.alter(table, func(q *Query, name string) (string, error) {
+		f.AutoInc = false
+		def, err := d.columnSQL(q, f)
+		if err != nil || d.Driver == "mysql" {
+			return "ALTER TABLE " + name + " MODIFY COLUMN " + def, err
+		}
+		col := q.ident(f.Name)
+		kind := strings.TrimPrefix(def, col+" ")
+		if i := strings.Index(kind, " NOT NULL"); i >= 0 {
+			kind = kind[:i]
+		} else if i := strings.Index(kind, " DEFAULT "); i >= 0 {
+			kind = kind[:i]
+		}
+		null := " SET NOT NULL"
+		if f.Null {
+			null = " DROP NOT NULL"
+		}
+		return "ALTER TABLE " + name + " ALTER COLUMN " + col + " TYPE " + kind + ", ALTER COLUMN " + col + null, nil
+	})
+}
+
+// CreateDatabase / DropDatabase = dbforge (MySQL dan PostgreSQL).
+func (d *DB) database(verb, name string) error {
+	if d.Driver == "sqlite3" {
+		return errors.New("forge: SQLite memakai satu berkas per database")
+	}
+	q := d.New()
+	s := verb + " DATABASE " + q.ident(name)
+	if q.err != nil || strings.Contains(name, ".") {
+		return errors.Join(q.err, fmt.Errorf("forge: nama database %q tidak valid", name))
+	}
+	_, err := d.Exec(s)
+	return err
+}
+func (d *DB) CreateDatabase(name string) error { return d.database("CREATE", name) }
+func (d *DB) DropDatabase(name string) error   { return d.database("DROP", name) }
