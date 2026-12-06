@@ -6,3 +6,5 @@
 .crud-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: .375rem; }
 .crud-preview { max-width: 220px; max-height: 160px; border-radius: .5rem; }
 .crud-cell { max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.table select.form-select { min-width: 9.5rem; }

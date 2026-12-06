@@ -69,8 +69,18 @@ func palette(name, hex string, dark bool) string {
 	if dark {
 		emphasis, subtle, border, hover, active = c.tint(0.4), c.shade(0.8), c.shade(0.6), c.tint(0.15), c.tint(0.2)
 	}
-	s := fmt.Sprintf("--bs-%[1]s:%s;--bs-%[1]s-rgb:%s;--bs-%[1]s-text-emphasis:%s;--bs-%[1]s-bg-subtle:%s;--bs-%[1]s-border-subtle:%s;", name, c.hex(), c.list(), emphasis.hex(), subtle.hex(), border.hex())
-	s += fmt.Sprintf("--app-%[1]s-hover:%s;--app-%[1]s-active:%s;--app-%[1]s-contrast:%s;--app-%[1]s-hover-contrast:%s;", name, hover.hex(), active.hex(), c.contrast(), hover.contrast())
+	var b strings.Builder
+	set := func(property, value string) { b.WriteString(property + ":" + value + ";") }
+	set("--bs-"+name, c.hex())
+	set("--bs-"+name+"-rgb", c.list())
+	set("--bs-"+name+"-text-emphasis", emphasis.hex())
+	set("--bs-"+name+"-bg-subtle", subtle.hex())
+	set("--bs-"+name+"-border-subtle", border.hex())
+	set("--app-"+name+"-hover", hover.hex())
+	set("--app-"+name+"-active", active.hex())
+	set("--app-"+name+"-contrast", c.contrast())
+	set("--app-"+name+"-hover-contrast", hover.contrast())
+	s := b.String()
 	if name == "primary" {
 		s += fmt.Sprintf("--bs-link-color:%s;--bs-link-color-rgb:%s;--bs-link-hover-color:%s;--bs-focus-ring-color:rgba(%s, .25);", c.hex(), c.list(), hover.hex(), c.list())
 	}

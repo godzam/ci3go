@@ -449,8 +449,8 @@ func (a *App) template(layout, name string) (*template.Template, error) {
 		"safe":     func(s string) template.HTML { return template.HTML(s) }, // hanya untuk HTML yang sudah disanitasi
 	}
 	funcs["date"] = func(v any) string {
-		s := toString(v)
-		if v == nil {
+		s := (database.Row{"v": v}).String("v") // time.Time maupun teks dari database
+		if s == "" {
 			return "-"
 		}
 		if len(s) >= 19 && s[10] == 'T' {
