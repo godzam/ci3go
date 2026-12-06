@@ -62,6 +62,8 @@ func TestHTMLHelpers(t *testing.T) {
 			t.Errorf("tidak ada %q di %s", part, form)
 		}
 	}
+	eq(t, string(FormOpen("/c", "tok", Attr{"method": "get"})), `<form action="/c" method="get">`)
+	eq(t, string(FormButton("b", "x", Attr{"formaction": "javascript:1", "srcdoc": "<x>"})), `<button formaction="#" name="b" type="button">x</button>`)
 	eq(t, PrepURL("contoh.id"), "http://contoh.id")
 	eq(t, XSSClean(`<p onclick=x>a<script>b</script><a href="javascript:1">c</a></p>`), "<p>a<a>c</a></p>")
 	eq(t, StripImageTags(`<img class=a src="/x.png" alt="y">`), "/x.png")

@@ -1,64 +1,135 @@
-# ci3go — gaya CodeIgniter 3 dalam Go (versi awal, 0.2)
+# ci3go — starter bergaya CodeIgniter 3, ditulis dalam Go
 
-Port bertahap dari godzam/codeigniter3-new. **Belum setara penuh**; lihat tabel di bawah.
+Port dari [godzam/codeigniter3-new](https://github.com/godzam/codeigniter3-new). Starter ini berjalan
+**sepenuhnya dengan Go, tanpa PHP**. Bila sebagian aplikasi Anda masih PHP, keduanya bisa jalan berdampingan
+dengan database yang sama.
 
-## Mulai
-    cp .env.example .env        # sesuaikan database
+## Mulai cepat
+
+**Docker** (server + MariaDB):
+
+    docker compose up -d --build      # lalu buka http://localhost:8080/
+
+**Tanpa Docker** (butuh Go sesuai `go.mod`; jalankan dari folder proyek):
+
+    go run ./cmd/server               # lalu buka http://localhost:8080/
+
+Pertama kali dibuka, halaman `/install` menanyakan database (MySQL/MariaDB, PostgreSQL, atau SQLite), membuat
+tabel, dan akun administrator. Setelah ada akun, installer menutup sendiri.
+
+Lewat terminal:
+
+    cp .env.example .env              # isi DB_DRIVER dan DB_DSN
     go run ./cmd/server migrate
-    ADMIN_PASSWORD='ganti-ini-8+' go run ./cmd/server admin "Admin" admin@contoh.id
+    ADMIN_PASSWORD='ganti-ini' go run ./cmd/server admin "Admin" admin@contoh.id
     go run ./cmd/server
 
-Butuh Go versi sesuai go.mod. Jalankan dari folder proyek (view dibaca dari application/views).
+Semua pengaturan lingkungan dijelaskan di [.env.example](.env.example).
 
-## Padanan
+## Server sungguhan
+
+    go build -o server ./cmd/server
+
+Salin `server`, `application/views/`, dan `assets/` ke server, lalu buat `.env` dengan `CI_ENV=production`,
+`BASE_URL`, `DB_DRIVER`, `DB_DSN`. Di production installer mati kecuali `INSTALLER_ENABLED=true`.
+Pasang di belakang reverse proxy ber-HTTPS dan isi `TRUST_PROXY=true`.
+
+## Perintah console
+
+    server migrate                    buat/perbarui tabel
+    server seed users                 data awal (ditolak di production)
+    server admin "Nama" email         super admin baru (password dari env ADMIN_PASSWORD)
+    server prune                      bersihkan log audit lama, blokir kedaluwarsa, token (pasang di cron)
+    server unblock <ip|email|all>     buka blokir login
+    server mailtest email             uji email
+    server health                     periksa server yang sedang jalan
+
+## Fitur starter
+
+Login, daftar, lupa password, verifikasi email, Google login, Cloudflare Turnstile, pembatas login ·
+pengguna, role dan izin · pengaturan dan tema (terang/gelap) · menu builder · page builder ·
+CRUD generator (upload gambar/file, aturan validasi, export CSV/Excel/PDF) · audit log ·
+installer · `/health` dan `/health/ready`.
+
+## Padanan CI3
+
 | CI3 | ci3go |
 |---|---|
-| $route['a/(:num)'] | a.Route("a/(:num)", "m/c/method/$1") |
-| $this->db->where()->get('t') | c.DB.Where("id", 1).Get("t") |
-| $this->input->post('x') | c.Post("x") |
-| $this->load->view() | c.View("m/x", data) |
-| $this->session->userdata() | c.Session.Userdata() |
-| form_validation | libraries.NewValidation(c.DB, c.Post) |
-| redirect() | c.Redirect() |
-| dbforge | c.DB.CreateTable() |
+| `$route['a/(:num)']` | `a.Route("a/(:num)", "m/c/method/$1")` |
+| controller | `a.Controller("m/c", core.Methods{"index": fn})` |
+| `$this->input->post('x')` | `c.Post("x")` |
+| `$this->load->view()` | `c.View("m/x", data)` (html/template) |
+| `$this->session->userdata()` | `c.Session.Userdata()` |
+| `redirect()` | `c.Redirect()` |
+| `$this->db->where()->get('t')` | `c.DB.Where("id", 1).Get("t")` |
+| `or_group_start`, `not_like`, `update_batch`, `replace` | `OrGroupStart`, `NotLike`, `UpdateBatch`, `Replace` |
+| subquery | `WhereInSub`, `WhereSub`, `FromSub`, `SelectSub` |
+| `cache_on()` | `c.DB.Cached(c.App.Cache, ttl)`, `database.CacheDeleteAll` |
+| `dbforge` | `CreateTable`, `AddColumn`, `ModifyColumn`, `DropColumn`, `RenameTable` |
+| `dbutil` | `ListTables`, `OptimizeTable`, `CSVFromQuery`, `XMLFromQuery`, `Backup` (MySQL, SQLite) |
+| `form_validation`, `callback_x` | `libraries.NewValidation(c.DB, c.Post)`, `SetCallback` |
+| `$this->output->cache()` | `core.CacheOutput(ttl, handler)` |
+| `csrf_exclude_uris` | `a.CSRFExclude` |
+| webhook / `xmlrpcs` | `a.Mount("xmlrpc", libraries.RPCServer{...})` |
 
-## Cakupan
-| Bagian | Sudah | Belum |
-|---|---|---|
-| Database | MySQL/MariaDB, PostgreSQL, SQLite; query builder, forge dasar, migrasi, transaksi | subquery, or_group_start, update_batch, replace, db utility, query cache, driver lain |
-| Session | files, database, redis*, memory | memcached |
-| Cache | file, redis*, memory, dummy | memcached |
-| Library | form validation, pagination, table, upload, email*, encryption, zip* | image_lib, calendar, parser, profiler, typography, user_agent, ftp, trackback, xmlrpc, unit_test (pakai go test) |
-| Helper | sebagian url, text, security, array, number, date, inflector | captcha, cookie, directory, download, file, form, html, language, path, string, typography, xml |
-| Modul | login, register, logout, dashboard, pengguna (ubah role), role (ubah izin), keamanan login, audit log, health, pengaturan (nama, warna, aturan blokir), CRUD generator + CSV | installer, settings/tema lengkap, upload & aturan validasi tambahan di CRUD, edit definisi modul, menu & page builder, lupa password, verifikasi email, Google login, Turnstile, DataTables, export, buat/hapus role, DevelBar |
+### Library (`system/libraries`)
 
-\* ada kodenya tetapi belum diuji.
+`Email`, `FormValidation`, `Pagination`, `Table`, `Upload`, `Zip`, `Encryption`, `RateLimiter`, `Calendar`,
+`ImageLib` (resize, crop, rotate, watermark), `Parser`, `UserAgent`, `Cart`, `FTP`/FTPS, `RPCCall`/`RPCServer`,
+`SendTrackback`/`ReceiveTrackback`, `Lang`, `Benchmark`, `UnitTest`.
+Profiler CI3 = toolbar di bawah halaman saat `CI_ENV=development`.
 
-Perbedaan lain: audit log belum menyimpan isi perubahan. Modul CRUD buatan PHP yang memakai upload atau aturan
-validasi tambahan hanya bisa dibaca di Go. Export hanya CSV (maks. 5000 baris).
+### Helper (`system/helpers`)
 
-## Jalan berdampingan dengan PHP
-Set LEGACY_PHP_URL dan GO_PATHS (mis. `health,laporan`). Hanya awalan itu yang ditangani Go; sisanya diteruskan ke PHP.
+url, form, html, string, text, typography, file, directory, path, download, cookie, captcha, date, array,
+number, security (`XSSClean`, `DoHash`), inflector, xml, smiley.
 
-- **Session tidak dibagi.** Login di Go tidak membuat login di PHP dan sebaliknya. Pindahkan dulu halaman publik/API;
-  halaman yang butuh login dipindah bersamaan dengan auth.
-- Di `.env` aplikasi PHP (codeigniter3-new), isi `TRUSTED_PROXIES` dengan IP server Go (CI3 biasa: `$config['proxy_ips']`), agar blokir login tidak menganggap semua pengunjung satu IP.
-- Backup database sebelum menjalankan `migrate` pada data asli.
+### Driver
 
-- Samakan `TIMEZONE` dengan zona waktu PHP; kalau beda, jam data dan blokir login akan bergeser.
+- Database: MySQL/MariaDB, PostgreSQL, SQLite.
+- Session: file, database, Redis, Memcached, memori. Cache: file, Redis, Memcached, memori, dummy.
+  (apc/apcu/wincache milik PHP digantikan driver memori.)
 
-## Uji coba migrasi (dari codeigniter3-new, MariaDB)
-1. `GO_PATHS=example`: halaman /example dilayani Go (tampilan disederhanakan), halaman lain tetap PHP.
-2. `GO_PATHS=example,login,logout,dashboard,admin/c`: modul CRUD yang dibuat di PHP bisa dibaca, ditambah, dan
-   diubah di Go; PHP tetap membaca hasilnya. Halaman lain yang butuh login belum bisa dipakai pada tahap ini,
-   karena login Go tidak dikenal PHP.
+## Berdampingan dengan PHP (opsional)
 
-## Alat konversi
+Isi `LEGACY_PHP_URL` dan `GO_PATHS` (mis. `health,login,logout,dashboard,admin/c`). Awalan itu ditangani Go,
+sisanya diteruskan ke aplikasi PHP. `GO_PATHS=*` berarti semua rute Go, sedangkan rute yang tidak ada di Go
+tetap ke PHP.
+
+- Migrasi Go memakai tabel `migrations` dan nomor versi yang sama dengan PHP. **Backup database dulu.**
+- **Session tidak dibagi.** Login di Go tidak membuat login di PHP, begitu juga sebaliknya. Pindahkan halaman
+  yang butuh login bersamaan.
+- `TIMEZONE` Go harus sama dengan zona waktu PHP (`date_default_timezone`), kalau tidak jam data bergeser.
+- Di aplikasi PHP isi `TRUSTED_PROXIES` (atau `$config['proxy_ips']`) dengan IP server Go.
+
+## Memindahkan web CI3 lain
+
     go run ./cmd/ci2go -src /path/web-ci3 -out draf
 
-Hasilnya DRAF: method menjadi stub (501) dengan kode PHP sebagai komentar, route disalin, view diubah untuk pola
-sederhana saja. Route dan view perlu diperiksa manual. Baca draf/LAPORAN.md.
+Hasilnya **draf, bukan aplikasi jadi**: setiap method menjadi stub (HTTP 501) dengan kode PHP asli sebagai
+komentar, route disalin, dan view diubah untuk pola sederhana. Blok PHP lain ditandai `TODO PHP`; blok
+`if`/`foreach` yang tidak dipahami disembunyikan agar isi yang dijaga hak akses tidak bocor.
+Logika bisnis tetap harus ditulis ulang dalam Go. Baca `draf/LAPORAN.md`.
+
+## Perbedaan dengan versi PHP
+
+- Tabel memakai cari, urut, dan halaman dari server. DataTables dan endpoint JSON `.../data` tidak dibawa.
+- CSP ketat: JavaScript inline tidak jalan, termasuk di blok HTML kustom page builder.
+- Upload WebP dan GIF disimpan apa adanya (tidak dikompres ulang).
+- Modul CRUD buatan PHP yang memakai aturan validasi kustom, atau regex yang tidak didukung Go, hanya bisa
+  dibaca. Daftarkan padanannya dengan `application.RegisterRule`.
+- PDF export hanya huruf Latin (huruf lain tampil `?`). Batas satu export per pengguna berlaku per proses.
+- Data yang dienkripsi library `encryption` PHP tidak bisa dibuka oleh `libraries.Encryption` (formatnya beda).
+  Password (bcrypt) tetap berlaku.
+- Driver database CI3 lain (Oracle, SQL Server, ODBC, dll.) tidak tersedia.
 
 ## Tes
+
     go test ./...
-    TEST_DB_DRIVER=mysqli TEST_DB_DSN='...database kosong...' go test ./application   # tes MENGHAPUS tabel
+
+Memakai SQLite sementara. Untuk server lain (**tabel di database ini akan dihapus**):
+
+    TEST_DB_DRIVER=mysqli TEST_DB_DSN='user:pass@tcp(127.0.0.1:3306)/ci3test?parseTime=true&loc=Local' go test -p 1 ./...
+
+Opsional: `TEST_DB_SERVER="host:port user password"` (tes installer), `MEMCACHED_TEST`, `REDIS_TEST`,
+`FTP_TEST="host port user password"`.

@@ -14,6 +14,9 @@ type Attr map[string]string
 
 var attrName = regexp.MustCompile(`^[A-Za-z_:][A-Za-z0-9_.:-]*$`)
 
+// atribut yang berisi alamat dan karena itu skemanya diperiksa
+var urlAttrs = []string{"href", "src", "action", "formaction", "poster", "data", "xlink:href", "background"}
+
 func attrs(a ...Attr) string {
 	merged := Attr{}
 	for _, m := range a {
@@ -23,7 +26,7 @@ func attrs(a ...Attr) string {
 	}
 	names := make([]string, 0, len(merged))
 	for k := range merged {
-		if attrName.MatchString(k) && !strings.HasPrefix(strings.ToLower(k), "on") {
+		if l := strings.ToLower(k); attrName.MatchString(k) && !strings.HasPrefix(l, "on") && l != "srcdoc" {
 			names = append(names, k)
 		}
 	}
@@ -31,7 +34,7 @@ func attrs(a ...Attr) string {
 	var b strings.Builder
 	for _, k := range names {
 		v := merged[k]
-		if (strings.EqualFold(k, "href") || strings.EqualFold(k, "src") || strings.EqualFold(k, "action")) && !safeURL(v) {
+		if slices.Contains(urlAttrs, strings.ToLower(k)) && !safeURL(v) {
 			v = "#"
 		}
 		b.WriteString(" " + k + `="` + html.EscapeString(v) + `"`)
@@ -150,9 +153,15 @@ func AutoLink(s string) template.HTML {
 // form helper. Token CSRF wajib disertakan pada FormOpen untuk method post.
 
 func FormOpen(action, csrf string, a ...Attr) template.HTML {
-	merged := append([]Attr{{"method": "post"}}, a...)
-	out := "<form" + attrs(append(merged, Attr{"action": action})...) + ">"
-	if csrf != "" {
+	merged := Attr{"method": "post"}
+	for _, m := range a {
+		for k, v := range m {
+			merged[strings.ToLower(k)] = v
+		}
+	}
+	merged["action"] = action
+	out := "<form" + attrs(merged) + ">"
+	if csrf != "" && !strings.EqualFold(merged["method"], "get") { // token jangan masuk URL
 		out += string(FormHidden("csrf_token", csrf))
 	}
 	return template.HTML(out)
