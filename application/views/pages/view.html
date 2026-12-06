@@ -1,0 +1,1 @@
+{{define "content"}}{{if .Preview}}<div class="alert alert-warning">Pratinjau draf: belum terbit.</div>{{end}}{{with .Edit}}<p class="text-end"><a class="btn btn-sm btn-outline-primary" href="{{.}}">Ubah halaman</a></p>{{end}}<article>{{.Content}}</article>{{end}}

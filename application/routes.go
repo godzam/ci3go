@@ -60,6 +60,10 @@ func Register(a *core.App) {
 	a.Controller("audit/audit_log", core.Methods{"index": Require("audit.view", auditList), "show": Require("audit.view", auditShow)})
 	a.Controller("security/login_security", core.Methods{"index": Require("security.view", security), "unblock": Require("security.unblock", unblock)})
 	a.Controller("settings/admin_settings", core.Methods{"index": Require("settings.manage", settingsPage), "reset": Require("settings.manage", settingsReset)})
+	a.Controller("menus/menu_builder", core.Methods{"index": Require("menus.view", menuIndex), "create": Require("menus.create", menuForm),
+		"edit": Require("menus.edit", menuForm), "delete": Require("menus.delete", menuDelete), "reorder": Require("menus.edit", menuReorder)})
+	a.Controller("pages/pages", core.Methods{"index": Require("pages.view", pagesIndex), "create": Require("pages.create", pageForm),
+		"edit": Require("pages.edit", pageForm), "delete": Require("pages.delete", pageDelete), "view": pageView})
 	a.Controller("generator/module_generator", core.Methods{"index": superOnly(generator), "delete": superOnly(generatorDelete)})
 	a.Controller("crud/crud", core.Methods{"index": RequireLogin(crudIndex), "form": RequireLogin(crudForm),
 		"delete": RequireLogin(crudDelete), "export": RequireLogin(crudExport)})
@@ -77,6 +81,12 @@ func Register(a *core.App) {
 		{"admin/roles/edit/(:num)", "roles/roles/edit/$1"}, {"admin/roles/delete/(:num)", "roles/roles/delete/$1"},
 		{"admin/audit", "audit/audit_log/index"}, {"admin/audit/(:num)", "audit/audit_log/show/$1"},
 		{"admin/security", "security/login_security/index"}, {"admin/security/unblock/(:num)", "security/login_security/unblock/$1"},
+		{"admin/menus", "menus/menu_builder/index"}, {"admin/menus/create", "menus/menu_builder/create"},
+		{"admin/menus/edit/(:num)", "menus/menu_builder/edit/$1"}, {"admin/menus/delete/(:num)", "menus/menu_builder/delete/$1"},
+		{"admin/menus/reorder", "menus/menu_builder/reorder"},
+		{"admin/pages", "pages/pages/index"}, {"admin/pages/create", "pages/pages/create"},
+		{"admin/pages/edit/(:num)", "pages/pages/edit/$1"}, {"admin/pages/delete/(:num)", "pages/pages/delete/$1"},
+		{"page/([a-z0-9][a-z0-9-]{0,149})", "pages/pages/view/$1"},
 		{"admin/generator", "generator/module_generator/index"},
 		{"admin/generator/delete/([a-z][a-z0-9_]*)", "generator/module_generator/delete/$1"},
 		{"admin/c/([a-z][a-z0-9_]*)", "crud/crud/index/$1"}, {"admin/c/([a-z][a-z0-9_]*)/form", "crud/crud/form/$1"},
