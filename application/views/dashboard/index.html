@@ -1,6 +1,0 @@
-{{define "content"}}<div class="card mb-3"><div class="card-body"><h2 class="h5 mb-1">Halo, {{index .Me "name"}}</h2><p class="text-body-secondary mb-0">Role: {{index .Me "role"}}</p></div></div>
-<div class="row g-3">
-<div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-body-secondary">Pengguna</div><div class="fs-3 fw-bold">{{.Users}}</div></div></div></div>
-<div class="col-6 col-md-3"><div class="card"><div class="card-body"><div class="small text-body-secondary">Role</div><div class="fs-3 fw-bold">{{.Roles}}</div></div></div></div>
-</div>
-{{if .Modules}}<h2 class="h5 mt-4">Modul</h2><div class="list-group">{{range .Modules}}<a class="list-group-item list-group-item-action" href="{{site_url (printf "admin/c/%s" .Slug)}}"><i class="bi {{.Icon}} me-2"></i>{{.Title}}</a>{{end}}</div>{{end}}{{end}}

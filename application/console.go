@@ -3,6 +3,8 @@ package application
 import (
 	"errors"
 	"fmt"
+	db "github.com/godzam/ci3go/system/database"
+	"github.com/godzam/ci3go/system/helpers"
 	"io"
 	"net"
 	"net/url"
@@ -11,9 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	db "github.com/godzam/ci3go/system/database"
-	"github.com/godzam/ci3go/system/helpers"
 )
 
 // MigrateLocked menjalankan migrasi; aman bila beberapa server deploy bersamaan.

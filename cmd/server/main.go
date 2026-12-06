@@ -22,6 +22,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/godzam/ci3go/application"
+	"github.com/godzam/ci3go/application/modules"
 	"github.com/godzam/ci3go/system/cache"
 	"github.com/godzam/ci3go/system/core"
 	"github.com/godzam/ci3go/system/database"
@@ -91,6 +92,7 @@ func healthCheck(addr string) error {
 }
 
 func main() {
+	modules.Register()
 	loadEnv(".env")
 	logTo(os.Getenv("LOG_PATH"))
 	if tz := os.Getenv("TIMEZONE"); tz != "" {

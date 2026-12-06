@@ -9,7 +9,6 @@ FROM alpine:3.22
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 app
 WORKDIR /app
 COPY --from=build /out/server /usr/local/bin/server
-COPY application/views ./application/views
 COPY assets ./assets
 RUN mkdir -p storage uploads && chown app:app storage uploads
 USER app

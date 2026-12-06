@@ -13,10 +13,16 @@ import (
 	"time"
 
 	"github.com/godzam/ci3go/application"
+	"github.com/godzam/ci3go/application/modules"
 	"github.com/godzam/ci3go/system/core"
 	"github.com/godzam/ci3go/system/database"
 	"github.com/godzam/ci3go/system/session"
 )
+
+func TestMain(m *testing.M) {
+	modules.Register()
+	os.Exit(m.Run())
+}
 
 // Default SQLite. Untuk MySQL/PostgreSQL: TEST_DB_DRIVER dan TEST_DB_DSN (database KOSONG khusus tes).
 func setup(t *testing.T) (*core.App, *database.DB) {

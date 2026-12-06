@@ -1,13 +1,10 @@
 package application
 
 import (
-	"slices"
-	"strings"
-	"time"
-
 	"github.com/godzam/ci3go/system/core"
 	db "github.com/godzam/ci3go/system/database"
 	"github.com/godzam/ci3go/system/helpers"
+	"time"
 )
 
 type Perm struct{ Key, Label string }
@@ -17,7 +14,7 @@ type PermGroup struct {
 	Perms      []Perm
 }
 
-func group(key, label string, pairs ...string) PermGroup {
+func Group(key, label string, pairs ...string) PermGroup {
 	g := PermGroup{Key: key, Label: label}
 	for i := 0; i+1 < len(pairs); i += 2 {
 		g.Perms = append(g.Perms, Perm{key + "." + pairs[i], pairs[i+1]})
@@ -25,48 +22,22 @@ func group(key, label string, pairs ...string) PermGroup {
 	return g
 }
 
-// permissionGroups = config/permissions.php. Aplikasi boleh menambah grup sendiri.
-var permissionGroups = []PermGroup{
-	group("users", "Pengguna", "view", "Melihat daftar pengguna", "assign_role", "Mengubah role pengguna"),
-	group("roles", "Role", "view", "Melihat role", "create", "Membuat role", "edit", "Mengubah role", "delete", "Menghapus role"),
-	group("menus", "Menu", "view", "Melihat menu builder", "create", "Menambah menu", "edit", "Mengubah menu", "delete", "Menghapus menu"),
-	group("pages", "Halaman", "view", "Melihat page builder", "create", "Membuat halaman", "edit", "Mengubah halaman", "delete", "Menghapus halaman", "html", "Menulis HTML mentah"),
-	group("settings", "Pengaturan", "manage", "Mengubah pengaturan"),
-	group("security", "Keamanan login", "view", "Melihat blokir", "unblock", "Membuka blokir"),
-	group("audit", "Audit log", "view", "Melihat audit log"),
-}
-
-// AddPermissionGroup mendaftarkan izin milik modul aplikasi Anda.
-func AddPermissionGroup(key, label string, pairs ...string) {
-	permissionGroups = append(permissionGroups, group(key, label, pairs...))
-}
-
-func builtinPermissions() []string {
-	var out []string
-	for _, g := range permissionGroups {
-		for _, p := range g.Perms {
-			out = append(out, p.Key)
+// allGroups = izin semua modul (tetap + dinamis, mis. modul CRUD dari database)
+// ditambah grup yang didaftarkan lewat AddPermissionGroup.
+func AllGroups(c *core.Context) []PermGroup {
+	var out []PermGroup
+	for _, m := range Modules() {
+		out = append(out, m.Permissions...)
+		if m.PermFunc != nil {
+			out = append(out, m.PermFunc(c)...)
 		}
 	}
-	return out
+	return append(out, extraGroups()...)
 }
 
-// allGroups = izin bawaan ditambah izin modul hasil CRUD generator.
-func allGroups(c *core.Context) []PermGroup {
-	out := slices.Clone(permissionGroups)
-	for _, m := range modules(c) {
-		g := PermGroup{Key: m.Slug, Label: m.Title}
-		for _, p := range m.permissions() {
-			g.Perms = append(g.Perms, Perm{p, strings.TrimPrefix(p, m.Slug+".")})
-		}
-		out = append(out, g)
-	}
-	return out
-}
-
-func allPermissions(c *core.Context) []string {
+func AllPermissions(c *core.Context) []string {
 	var out []string
-	for _, g := range allGroups(c) {
+	for _, g := range AllGroups(c) {
 		for _, p := range g.Perms {
 			out = append(out, p.Key)
 		}
@@ -75,7 +46,7 @@ func allPermissions(c *core.Context) []string {
 }
 
 // currentUser membaca ulang user dari database sekali per request.
-func currentUser(c *core.Context) db.Row {
+func CurrentUser(c *core.Context) db.Row {
 	id := c.Session.Userdata("user_id")
 	if id == "" || c.DB == nil {
 		return nil
@@ -88,12 +59,12 @@ func currentUser(c *core.Context) db.Row {
 	if u != nil && c.Session.Userdata("pw") != passwordMark(u) {
 		u = nil // password diganti: session lama tidak berlaku
 	}
-	cacheSet(c, "user:"+id, u)
+	CacheSet(c, "user:"+id, u)
 	return u
 }
 
-func isSuper(c *core.Context) bool {
-	u := currentUser(c)
+func IsSuper(c *core.Context) bool {
+	u := CurrentUser(c)
 	return u != nil && u.String("role") == "super_admin"
 }
 
@@ -102,26 +73,26 @@ func userPermissions(c *core.Context) map[string]bool {
 		return p
 	}
 	out := map[string]bool{}
-	if u := currentUser(c); u != nil {
+	if u := CurrentUser(c); u != nil {
 		rows, err := c.DB.From("roles r").Select("p.permission").Join("role_permissions p", "p.role_id = r.id").Where("r.slug", u.String("role")).Get()
 		c.Check(err)
 		for _, r := range rows {
 			out[r.String("permission")] = true
 		}
-		cacheSet(c, "perms", out)
+		CacheSet(c, "perms", out)
 	}
 	return out
 }
 
 // Can = can('modul.aksi').
 func Can(c *core.Context, permission string) bool {
-	return currentUser(c) != nil && (isSuper(c) || userPermissions(c)[permission])
+	return CurrentUser(c) != nil && (IsSuper(c) || userPermissions(c)[permission])
 }
 
 // RequireLogin dan Require dipakai oleh controller aplikasi Anda.
 func RequireLogin(next core.Handler) core.Handler {
 	return func(c *core.Context) {
-		if currentUser(c) == nil {
+		if CurrentUser(c) == nil {
 			if c.R.Method == "GET" {
 				c.Session.SetUserdata("redirect_after_login", c.Path)
 			}
@@ -142,9 +113,9 @@ func Require(permission string, next core.Handler) core.Handler {
 	})
 }
 
-func superOnly(next core.Handler) core.Handler {
+func SuperOnly(next core.Handler) core.Handler {
 	return RequireLogin(func(c *core.Context) {
-		if !isSuper(c) {
+		if !IsSuper(c) {
 			c.Abort(403, "Khusus super admin.")
 			return
 		}
@@ -193,7 +164,7 @@ func (s LockState) After(now time.Time, p LockPolicy) LockState {
 	return s
 }
 
-func parseTime(v any) time.Time {
+func ParseTime(v any) time.Time {
 	if t, ok := v.(time.Time); ok {
 		return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, time.Local)
 	}
@@ -216,19 +187,20 @@ func stamp(t time.Time) any {
 	return t.Format(helpers.MySQL)
 }
 
-type subject struct{ kind, id string }
+// Subject = yang dikunci: type "ip" atau "user", Key = alamat IP / id pengguna.
+type Subject struct{ Kind, Key string }
 
-func lockRow(c *core.Context, tx *db.DB, s subject) (db.Row, LockState) {
-	r, err := tx.Where("type", s.kind).Where("subject", s.id).Row("login_locks")
+func lockRow(c *core.Context, tx *db.DB, s Subject) (db.Row, LockState) {
+	r, err := tx.Where("type", s.Kind).Where("subject", s.Key).Row("login_locks")
 	c.Check(err)
 	if r == nil {
 		return nil, LockState{}
 	}
-	return r, LockState{int(r.Int("fails")), int(r.Int("strikes")), parseTime(r["locked_until"]), parseTime(r["last_fail_at"])}
+	return r, LockState{int(r.Int("fails")), int(r.Int("strikes")), ParseTime(r["locked_until"]), ParseTime(r["last_fail_at"])}
 }
 
 // blockedFor = sisa waktu blokir terlama dari semua subjek.
-func blockedFor(c *core.Context, subjects []subject) time.Duration {
+func BlockedFor(c *core.Context, subjects []Subject) time.Duration {
 	var left time.Duration
 	for _, s := range subjects {
 		if _, st := lockRow(c, c.DB, s); !st.LockedUntil.IsZero() {
@@ -238,9 +210,9 @@ func blockedFor(c *core.Context, subjects []subject) time.Duration {
 	return left
 }
 
-func recordFailure(c *core.Context, subjects []subject, label string) {
+func RecordFailure(c *core.Context, subjects []Subject, label string) {
 	policy := lockPolicy(c)
-	var locked []subject
+	var locked []Subject
 	c.Check(c.DB.Transaction(func(tx *db.DB) error {
 		for _, s := range subjects {
 			r, before := lockRow(c, tx, s)
@@ -252,7 +224,7 @@ func recordFailure(c *core.Context, subjects []subject, label string) {
 				"last_fail_at": stamp(st.LastAt), "updated_at": helpers.Now()}
 			var err error
 			if r == nil {
-				row["type"], row["subject"], row["created_at"] = s.kind, s.id, helpers.Now()
+				row["type"], row["subject"], row["created_at"] = s.Kind, s.Key, helpers.Now()
 				_, err = tx.Insert("login_locks", row)
 			} else {
 				_, err = tx.Where("id", r["id"]).Update("login_locks", row)
@@ -264,13 +236,13 @@ func recordFailure(c *core.Context, subjects []subject, label string) {
 		return nil
 	}))
 	for _, s := range locked {
-		logEvent(c, "block", "security", s.id, s.kind+" "+label, nil)
+		LogEvent(c, "block", "security", s.Key, s.Kind+" "+label, nil)
 	}
 }
 
-func clearLocks(c *core.Context, subjects []subject) {
+func ClearLocks(c *core.Context, subjects []Subject) {
 	for _, s := range subjects {
-		_, err := c.DB.Where("type", s.kind).Where("subject", s.id).Delete("login_locks")
+		_, err := c.DB.Where("type", s.Kind).Where("subject", s.Key).Delete("login_locks")
 		c.Check(err)
 	}
 }
