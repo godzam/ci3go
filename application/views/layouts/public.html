@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="id" data-bs-theme="light" data-theme-default="{{.S.theme_mode}}" data-theme-toggle="{{.S.theme_allow_toggle}}">
+<head>{{template "head" .}}{{with .MetaDescription}}<meta name="description" content="{{.}}">{{end}}</head>
+<body class="d-flex flex-column min-vh-100">
+<nav class="navbar border-bottom bg-body{{if eq .S.layout_navbar "primary"}} navbar-filled{{end}}"><div class="{{if eq .S.layout_fluid "1"}}container-fluid{{else}}container{{end}}">{{template "brand" .}}<div class="d-flex align-items-center gap-1">{{template "theme_toggle" .}}{{template "user_menu" .}}</div></div></nav>
+<main class="flex-grow-1 py-4"><div class="{{if eq .S.layout_fluid "1"}}container-fluid{{else}}container{{end}}">{{template "flash" .}}{{template "content" .}}</div></main>
+<footer class="border-top py-3 small text-body-secondary"><div class="container">{{template "footer" .}}</div></footer>
+{{template "foot" .}}
+</body></html>

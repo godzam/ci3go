@@ -1,2 +1,13 @@
-{{define "content"}}<h1>Pengaturan</h1>{{range .Errors}}<p class="err">{{.}}</p>{{end}}<form method="post"><input type="hidden" name="csrf_token" value="{{.CSRF}}">
-{{range $s := .Schema}}<p><label>{{$s.Label}}<br>{{if eq $s.Type "select"}}<select name="{{$s.Name}}">{{range $s.Options}}<option {{if eq . (index $.Values $s.Name)}}selected{{end}}>{{.}}</option>{{end}}</select>{{else}}<input type="{{$s.Type}}" name="{{$s.Name}}" value="{{index $.Values $s.Name}}">{{end}}</label></p>{{end}}<button>Simpan</button></form>{{end}}
+{{define "content"}}<form method="post" action="{{site_url "admin/settings"}}">{{template "csrf" .CSRF}}
+{{range $g := .Groups}}<fieldset class="card mb-3" id="g-{{$g.Key}}"><div class="card-header"><i class="bi {{$g.Icon}} me-2"></i>{{$g.Label}}</div><div class="card-body row g-3">
+{{range $f := $g.Fields}}<div class="col-12 col-md-6">{{if eq $f.Type "switch"}}<label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="{{$f.Name}}" value="1"{{if eq (index $.Values $f.Name) "1"}} checked{{end}}> <span class="form-check-label">{{$f.Label}}</span></label>
+{{else}}<label class="form-label" for="{{$f.Name}}">{{$f.Label}}</label>
+{{if eq $f.Type "textarea"}}<textarea class="form-control" id="{{$f.Name}}" name="{{$f.Name}}" rows="3">{{index $.Values $f.Name}}</textarea>
+{{else if eq $f.Type "select"}}<select class="form-select" id="{{$f.Name}}" name="{{$f.Name}}">{{range $f.Options}}<option{{if eq . (index $.Values $f.Name)}} selected{{end}}>{{.}}</option>{{end}}</select>
+{{else if eq $f.Type "color"}}<input class="form-control form-control-color" type="color" id="{{$f.Name}}" name="{{$f.Name}}" value="{{index $.Values $f.Name}}">
+{{else if eq $f.Type "number"}}<input class="form-control" type="number" id="{{$f.Name}}" name="{{$f.Name}}" value="{{index $.Values $f.Name}}" min="{{$f.Min}}" max="{{$f.Max}}">
+{{else if eq $f.Type "password"}}<input class="form-control" type="password" id="{{$f.Name}}" name="{{$f.Name}}" autocomplete="new-password" placeholder="{{if index $.IsSet $f.Name}}tersimpan{{end}}">
+{{else}}<input class="form-control" id="{{$f.Name}}" name="{{$f.Name}}" value="{{index $.Values $f.Name}}">{{end}}{{end}}
+{{with $f.Help}}<div class="form-text">{{.}}</div>{{end}}</div>{{end}}</div></fieldset>{{end}}
+<button class="btn btn-primary">Simpan pengaturan</button></form>
+<div class="card mt-4"><div class="card-header">Kembalikan ke bawaan</div><div class="card-body d-flex flex-wrap gap-2">{{range .Groups}}<form method="post" action="{{site_url "admin/settings/reset"}}" data-confirm="Kembalikan {{.Label}} ke bawaan?">{{template "csrf" $.CSRF}}<input type="hidden" name="group" value="{{.Key}}"><button class="btn btn-sm btn-outline-danger">{{.Label}}</button></form>{{end}}</div></div>{{end}}

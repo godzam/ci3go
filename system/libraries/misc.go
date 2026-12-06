@@ -14,7 +14,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/smtp"
 	"os"
 	"path/filepath"
 	"sort"
@@ -161,20 +160,4 @@ func (u Upload) Do(r *http.Request, field string) (string, error) {
 		cerr = err
 	}
 	return name, cerr
-}
-
-// Email = email library lewat SMTP (STARTTLS).
-type Email struct{ Host, Port, User, Pass, From string }
-
-func (e Email) Send(to, subject, htmlBody string) error {
-	if strings.ContainsAny(to+subject+e.From, "\r\n") {
-		return errors.New("header email tidak valid")
-	}
-	msg := "From: " + e.From + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("utf-8", subject) +
-		"\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" + htmlBody
-	var auth smtp.Auth
-	if e.User != "" {
-		auth = smtp.PlainAuth("", e.User, e.Pass, e.Host)
-	}
-	return smtp.SendMail(e.Host+":"+e.Port, auth, e.From, []string{to}, []byte(msg))
 }

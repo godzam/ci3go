@@ -1,0 +1,5 @@
+{{define "content"}}<h1 class="auth-title">Lupa password</h1><p class="auth-sub">Kami kirim tautan untuk membuat password baru.</p>
+<form method="post" action="{{site_url "forgot-password"}}" class="auth-form">{{template "csrf" .CSRF}}
+<div class="mb-3"><label class="form-label" for="email">Email</label><input class="form-control" type="email" name="email" id="email" required></div>
+{{template "turnstile" .}}<button class="btn btn-primary w-100">Kirim tautan</button></form>
+<p class="auth-alt"><a href="{{site_url "login"}}">Kembali ke halaman masuk</a></p>{{end}}

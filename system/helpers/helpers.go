@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"net/mail"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -128,4 +129,10 @@ func FuncMap() template.FuncMap {
 		"url_title": URLTitle, "character_limiter": CharacterLimiter, "word_limiter": WordLimiter,
 		"byte_format": ByteFormat, "humanize": Humanize, "strip_tags": StripTags,
 	}
+}
+
+// ValidEmail = valid_email().
+func ValidEmail(s string) bool {
+	a, err := mail.ParseAddress(s)
+	return err == nil && a.Address == s && len(s) <= 254
 }

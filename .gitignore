@@ -2,3 +2,5 @@
 storage/
 *.db
 draf/
+uploads/
+!application/views/**

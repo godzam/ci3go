@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="id" data-bs-theme="light" data-theme-default="{{.S.theme_mode}}" data-theme-toggle="{{.S.theme_allow_toggle}}">
+<head>{{template "head" .}}</head>
+<body data-sidebar="{{.S.layout_sidebar}}">
+<div class="admin-shell d-flex">
+<div class="sidebar-backdrop" data-sidebar-toggle aria-hidden="true"></div>
+<aside class="admin-sidebar" id="admin-sidebar" aria-label="Navigasi utama">
+<div class="sb-brand">{{template "brand" .}}</div>
+<nav class="sb-nav"><ul class="nav flex-column">{{template "menu" .Menu}}</ul></nav>
+{{if .Me}}<div class="sb-user"><span class="avatar" data-tone="0">{{initial (index .Me "name")}}</span><div class="who"><strong>{{index .Me "name"}}</strong><span>{{index .Me "role"}}</span></div></div>{{end}}
+</aside>
+<div class="flex-grow-1 d-flex flex-column" style="min-width:0">
+<header class="navbar admin-topbar px-2 px-sm-3{{if eq .S.layout_navbar "primary"}} navbar-filled{{end}}">
+<button class="btn btn-link nav-link topbar-btn d-lg-none" type="button" data-sidebar-toggle aria-label="Buka menu" aria-controls="admin-sidebar" aria-expanded="false"><i class="bi bi-list fs-3"></i></button>
+<div class="d-flex align-items-center gap-1 ms-auto">{{template "theme_toggle" .}}{{template "user_menu" .}}</div>
+</header>
+<main class="flex-grow-1 admin-main"><div class="{{if ne .S.layout_fluid "1"}}container-xxl px-0{{end}}">
+<div class="page-head"><h1>{{.Title}}</h1></div>
+{{template "flash" .}}
+{{template "content" .}}
+</div></main>
+<footer class="admin-footer text-body-secondary">{{template "footer" .}}</footer>
+</div></div>
+{{template "foot" .}}
+</body></html>

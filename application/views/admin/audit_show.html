@@ -1,0 +1,7 @@
+{{define "content"}}<div class="card mb-3"><div class="card-body"><dl class="row mb-0">
+<dt class="col-sm-3">Waktu</dt><dd class="col-sm-9">{{date (index .Row "created_at")}}</dd>
+<dt class="col-sm-3">Pelaku</dt><dd class="col-sm-9">{{index .Row "actor_name"}} {{index .Row "actor_email"}} ({{index .Row "ip"}})</dd>
+<dt class="col-sm-3">Aksi</dt><dd class="col-sm-9">{{index .Row "action"}} · {{index .Row "entity"}} {{index .Row "entity_id"}}</dd>
+<dt class="col-sm-3">Label</dt><dd class="col-sm-9">{{index .Row "label"}}</dd></dl></div></div>
+{{if .Changes}}<div class="card"><div class="card-body table-responsive"><table class="table table-sm"><thead><tr><th>Kolom</th><th>Sebelum</th><th>Sesudah</th></tr></thead><tbody>{{range .Changes}}<tr><td><code>{{.Field}}</code></td><td class="text-break">{{.From}}</td><td class="text-break">{{.To}}</td></tr>{{end}}</tbody></table></div></div>{{end}}
+<p class="mt-3"><a class="btn btn-outline-secondary" href="{{site_url "admin/audit"}}">Kembali</a></p>{{end}}

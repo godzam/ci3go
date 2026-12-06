@@ -25,6 +25,16 @@ type DB struct {
 	sql    *sql.DB
 	ex     executor
 	ctx    context.Context
+	logger func(string, time.Duration)
+}
+
+// WithLogger mencatat setiap query (untuk toolbar development).
+func (d *DB) WithLogger(f func(string, time.Duration)) *DB { c := *d; c.logger = f; return &c }
+
+func (d *DB) trace(q string, start time.Time) {
+	if d.logger != nil {
+		d.logger(q, time.Since(start))
+	}
 }
 
 // Open menerima nama driver gaya CI3: mysqli, mysql, postgre, sqlite3.
@@ -100,6 +110,7 @@ func (d *DB) rebind(q string) string {
 
 // Exec = $this->db->query() untuk perintah tanpa hasil.
 func (d *DB) Exec(q string, args ...any) (sql.Result, error) {
+	defer d.trace(q, time.Now())
 	return d.ex.ExecContext(d.ctx, d.rebind(q), args...)
 }
 
@@ -123,6 +134,7 @@ func (r Row) Int(k string) int64 {
 
 // Query = $this->db->query($sql, $binds)->result().
 func (d *DB) Query(q string, args ...any) ([]Row, error) {
+	defer d.trace(q, time.Now())
 	rows, err := d.ex.QueryContext(d.ctx, d.rebind(q), args...)
 	if err != nil {
 		return nil, err

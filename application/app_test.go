@@ -29,7 +29,7 @@ func setup(t *testing.T) (*core.App, *database.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	for _, n := range []string{"users", "roles", "role_permissions", "login_locks", "audit_logs", "ci3go_store", "settings", "crud_modules", "buku"} {
+	for _, n := range testTables {
 		must(t, db.DropTable(n))
 	}
 	must(t, application.Migrate(db))
@@ -38,10 +38,75 @@ func setup(t *testing.T) (*core.App, *database.DB) {
 	store, err := session.NewDBStore(db)
 	must(t, err)
 	a := core.New()
-	a.DB, a.ViewPath = db, "views"
+	a.DB, a.ViewPath, a.AssetPath, a.UploadPath = db, "views", "../assets", t.TempDir()
 	a.Sessions = &session.Manager{Store: store, Cookie: "s", TTL: time.Hour}
 	application.Register(a)
 	return a, db
+}
+
+var testTables = []string{"users", "roles", "role_permissions", "login_locks", "audit_logs", "ci3go_store", "settings", "crud_modules",
+	"buku", "ci_sessions", "user_tokens", "menus", "pages", "migrations"}
+
+// browser = satu pengunjung dengan cookie sendiri.
+type browser struct {
+	t    *testing.T
+	url  string
+	cl   *http.Client
+	last *http.Response
+}
+
+func newBrowser(t *testing.T, base string) *browser {
+	jar, _ := cookiejar.New(nil)
+	return &browser{t: t, url: base, cl: &http.Client{Jar: jar}}
+}
+
+func (b *browser) do(method, path string, form url.Values) (int, string) {
+	b.t.Helper()
+	req, _ := http.NewRequest(method, b.url+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := b.cl.Do(req)
+	must(b.t, err)
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	b.last = res
+	return res.StatusCode, string(body)
+}
+
+func (b *browser) want(method, path string, form url.Values, status int, contains string) string {
+	b.t.Helper()
+	code, body := b.do(method, path, form)
+	if code != status || !strings.Contains(body, contains) {
+		b.t.Fatalf("%s %s: dapat %d, mau %d (%q): %s", method, path, code, status, contains, body)
+	}
+	return body
+}
+
+// post mengambil token dari halaman page lalu mengirim form.
+func (b *browser) post(page, path string, form url.Values, status int, contains string) string {
+	b.t.Helper()
+	_, body := b.do("GET", page, nil)
+	m := tokenRe.FindStringSubmatch(body)
+	if m == nil {
+		b.t.Fatalf("tidak ada token di %s: %s", page, body)
+	}
+	if form == nil {
+		form = url.Values{}
+	}
+	form.Set("csrf_token", m[1])
+	return b.want("POST", path, form, status, contains)
+}
+
+func (b *browser) login(email, password string) {
+	b.t.Helper()
+	b.post("/login", "/login", url.Values{"email": {email}, "password": {password}}, 200, "Halo, ")
+}
+
+func serve(t *testing.T) (*core.App, *database.DB, string) {
+	a, db := setup(t)
+	srv := httptest.NewServer(a)
+	t.Cleanup(srv.Close)
+	a.BaseURL = srv.URL
+	return a, db, srv.URL
 }
 
 func must(t *testing.T, err error) {
@@ -87,14 +152,16 @@ func TestFlow(t *testing.T) {
 	code, b := do("POST", "/login", url.Values{"email": {"admin@x.id"}, "password": {"rahasia123"}})
 	expect(code, 403, b, "CSRF")
 	code, body = do("POST", "/login", url.Values{"csrf_token": {token(body)}, "email": {"admin@x.id"}, "password": {"rahasia123"}})
+	expect(code, 200, body, "<h1>Pengguna</h1>") // kembali ke halaman yang diminta sebelum login
+	code, body = do("GET", "/dashboard", nil)
 	expect(code, 200, body, "Halo, Admin &lt;b&gt;")
 	csrf := token(body)
-	for _, p := range []string{"/admin/users?q=ADMIN", "/admin/roles", "/admin/roles/edit/2", "/admin/audit", "/admin/security"} {
+	for _, p := range []string{"/admin/users?q=ADMIN&sort=email&dir=asc", "/admin/roles", "/admin/roles/edit/2", "/admin/roles/create", "/admin/audit", "/admin/audit/1", "/admin/security", "/admin/settings"} {
 		code, b = do("GET", p, nil)
 		expect(code, 200, b, "<h1>")
 	}
-	code, b = do("POST", "/admin/roles/edit/3", url.Values{"csrf_token": {csrf}, "permission": {"audit.view"}})
-	expect(code, 200, b, "Izin disimpan")
+	code, b = do("POST", "/admin/roles/edit/3", url.Values{"csrf_token": {csrf}, "name": {"User"}, "permission": {"audit.view"}})
+	expect(code, 200, b, "Role disimpan")
 	code, b = do("GET", "/tidak/ada", nil)
 	expect(code, 404, b, "tidak ditemukan")
 	settings := url.Values{"csrf_token": {csrf}, "app_name": {"Sekolah <x>"}, "theme_primary": {"#112233"}, "theme_mode": {"dark"},
@@ -152,16 +219,13 @@ func TestFlow(t *testing.T) {
 
 	code, body = do("GET", "/register", nil)
 	code, body = do("POST", "/register", url.Values{"csrf_token": {token(body)}, "name": {"Budi"}, "email": {"budi@x.id"}, "password": {"password99"}, "password_confirm": {"password99"}})
-	expect(code, 200, body, "Akun dibuat")
-	t2 := token(body)
-	code, body = do("POST", "/login", url.Values{"csrf_token": {t2}, "email": {"budi@x.id"}, "password": {"password99"}})
 	expect(code, 200, body, "Halo, Budi")
 	t3 := token(body)
 	code, b = do("GET", "/admin/users", nil)
 	expect(code, 403, b, "izin")
 	for _, p := range []string{"/admin/settings", "/admin/generator"} {
 		code, b = do("GET", p, nil)
-		expect(code, 403, b, "<h1>")
+		expect(code, 403, b, "Forbidden")
 	}
 	code, b = do("GET", "/admin/audit", nil)
 	expect(code, 200, b, "Audit log")

@@ -1,0 +1,8 @@
+{{define "content"}}<form method="post">{{template "csrf" .CSRF}}
+<div class="card mb-3"><div class="card-body row g-3">
+<div class="col-md-4"><label class="form-label" for="name">Nama</label><input class="form-control" id="name" name="name" value="{{index .Role "name"}}" maxlength="100" required></div>
+<div class="col-md-4"><label class="form-label" for="slug">Key</label><input class="form-control" id="slug" name="slug" value="{{index .Role "slug"}}" maxlength="50"{{if not .Creating}} disabled{{else}} placeholder="otomatis dari nama"{{end}}></div>
+<div class="col-md-4"><label class="form-label" for="description">Deskripsi</label><input class="form-control" id="description" name="description" value="{{index .Role "description"}}" maxlength="255"></div>
+<div class="col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="is_default" value="1"{{if eq (str (index .Role "is_default")) "1"}} checked{{end}}> <span class="form-check-label">Role bawaan untuk pendaftar baru</span></label></div></div></div>
+<div class="row g-3">{{range .Groups}}<div class="col-md-4"><fieldset class="card h-100"><div class="card-header">{{.Label}}</div><div class="card-body">{{range .Perms}}<label class="form-check"><input class="form-check-input" type="checkbox" name="permission" value="{{.Key}}"{{if index $.Checked .Key}} checked{{end}}> <span class="form-check-label">{{.Label}} <code class="small">{{.Key}}</code></span></label>{{end}}</div></fieldset></div>{{end}}</div>
+<div class="mt-3 d-flex gap-2"><button class="btn btn-primary">Simpan</button><a class="btn btn-outline-secondary" href="{{site_url "admin/roles"}}">Batal</a></div></form>{{end}}

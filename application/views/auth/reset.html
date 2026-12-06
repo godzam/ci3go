@@ -1,0 +1,5 @@
+{{define "content"}}<h1 class="auth-title">Password baru</h1>
+<form method="post" class="auth-form">{{template "csrf" .CSRF}}
+<div class="mb-3"><label class="form-label" for="password">Password baru (min. 8)</label><input class="form-control" type="password" name="password" id="password" autocomplete="new-password" required></div>
+<div class="mb-3"><label class="form-label" for="password_confirm">Ulangi password</label><input class="form-control" type="password" name="password_confirm" id="password_confirm" autocomplete="new-password" required></div>
+<button class="btn btn-primary w-100">Simpan password</button></form>{{end}}

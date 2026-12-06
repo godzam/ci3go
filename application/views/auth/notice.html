@@ -1,0 +1,3 @@
+{{define "content"}}<h1 class="auth-title">{{.Title}}</h1><p class="auth-sub">{{.Message}}</p>
+{{with .Resend}}<form method="post" action="{{site_url "resend-verification"}}" class="auth-form">{{template "csrf" $.CSRF}}<input type="hidden" name="email" value="{{.}}"><button class="btn btn-outline-primary w-100">Kirim ulang</button></form>{{end}}
+<p class="auth-alt"><a href="{{site_url "login"}}">Ke halaman masuk</a></p>{{end}}

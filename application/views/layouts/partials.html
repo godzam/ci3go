@@ -1,0 +1,41 @@
+{{define "head"}}<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{if ne .Title .S.app_name}}{{.Title}} · {{end}}{{.S.app_name}}</title>
+<script src="{{asset "js/theme.js"}}"></script>
+<link rel="stylesheet" href="{{asset "vendor/bootstrap/css/bootstrap.min.css"}}">
+<link rel="stylesheet" href="{{asset "vendor/bootstrap-icons/bootstrap-icons.min.css"}}">
+<link rel="stylesheet" href="{{asset "vendor/sweetalert2/sweetalert2.min.css"}}">
+<link rel="stylesheet" href="{{asset "css/app.css"}}">
+<link rel="stylesheet" href="{{asset "css/go.css"}}">
+<style>{{.ThemeCSS}}</style>{{end}}
+
+{{define "foot"}}{{with .Dev}}<details class="devbar"><summary>ci3go dev · {{.Total}} · {{len .Queries}} query ({{.QueryTime}}) · {{$.Path}}</summary>{{range .Queries}}<div><code>{{.SQL}}</code> <span class="text-body-secondary">{{.Time}}</span></div>{{end}}</details>{{end}}
+<script src="{{asset "vendor/bootstrap/js/bootstrap.bundle.min.js"}}"></script>
+<script src="{{asset "vendor/sweetalert2/sweetalert2.min.js"}}"></script>
+<script src="{{asset "js/app.js"}}"></script>
+<script src="{{asset "js/go.js"}}"></script>{{end}}
+
+{{define "csrf"}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}
+
+{{define "brand"}}<a class="brand-lockup" href="{{site_url ""}}">{{if .S.app_logo}}<span class="brand-mark"><img src="{{.S.app_logo}}" alt=""></span>{{else}}<span class="brand-mark" aria-hidden="true">{{initial .S.app_name}}</span>{{end}}<span class="brand-name">{{.S.app_name}}</span></a>{{end}}
+
+{{define "theme_toggle"}}{{if eq .S.theme_allow_toggle "1"}}<div class="dropdown"><button class="btn btn-link nav-link topbar-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mode warna"><i class="bi bi-circle-half theme-icon-active"></i></button><ul class="dropdown-menu dropdown-menu-end">
+<li><button type="button" class="dropdown-item" data-theme-choice="light"><i class="bi bi-sun-fill me-2"></i>Terang</button></li>
+<li><button type="button" class="dropdown-item" data-theme-choice="dark"><i class="bi bi-moon-stars-fill me-2"></i>Gelap</button></li>
+<li><button type="button" class="dropdown-item" data-theme-choice="auto"><i class="bi bi-circle-half me-2"></i>Otomatis</button></li></ul></div>{{end}}{{end}}
+
+{{define "user_menu"}}{{if .Me}}<div class="dropdown"><button class="btn btn-link nav-link topbar-user" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Menu akun"><span class="avatar avatar-sm" data-tone="0">{{initial (index .Me "name")}}</span> <span class="d-none d-md-inline fw-semibold small">{{index .Me "name"}}</span></button>
+<ul class="dropdown-menu dropdown-menu-end"><li class="px-3 py-2 small"><strong>{{index .Me "name"}}</strong><br><span class="text-body-secondary">{{index .Me "email"}}</span></li><li><hr class="dropdown-divider"></li>
+<li><a class="dropdown-item" href="{{site_url "dashboard"}}"><i class="bi bi-speedometer2 me-2"></i>Dashboard</a></li>
+<li><form method="post" action="{{site_url "logout"}}">{{template "csrf" .CSRF}}<button class="dropdown-item text-danger"><i class="bi bi-box-arrow-right me-2"></i>Keluar</button></form></li></ul></div>
+{{else}}<a class="btn btn-sm btn-outline-secondary" href="{{site_url "login"}}">Masuk</a> <a class="btn btn-sm btn-primary" href="{{site_url "register"}}">Daftar</a>{{end}}{{end}}
+
+{{define "flash"}}{{with .Success}}<div class="alert alert-success" role="alert">{{.}}</div>{{end}}{{with .ErrorFlash}}<div class="alert alert-danger" role="alert">{{.}}</div>{{end}}{{if .Errors}}<div class="alert alert-danger" role="alert">{{range .Errors}}<div>{{.}}</div>{{end}}</div>{{end}}{{end}}
+
+{{define "footer"}}{{if .S.footer_text}}{{.S.footer_text}}{{else}}© {{.Year}} {{.S.app_name}}{{end}}{{end}}
+
+{{define "menu"}}{{range .}}{{if .Section}}<li class="nav-section" role="presentation">{{.Section}}</li>{{else if .Children}}<li class="nav-item"><a class="nav-link{{if .Active}} active{{end}}" data-bs-toggle="collapse" href="#m-{{slug .Label}}" role="button" aria-expanded="{{.Active}}"><i class="bi {{or .Icon "bi-dot"}}"></i><span class="nav-label">{{.Label}}</span><i class="bi bi-chevron-down ms-auto nav-label small"></i></a><ul class="nav flex-column ms-3 collapse{{if .Active}} show{{end}}" id="m-{{slug .Label}}">{{template "menu" .Children}}</ul></li>{{else}}<li class="nav-item"><a class="nav-link{{if .Active}} active{{end}}" href="{{.URL}}" title="{{.Label}}"{{if .External}} target="_blank" rel="noopener noreferrer"{{end}}><i class="bi {{or .Icon "bi-dot"}}"></i><span class="nav-label">{{.Label}}</span></a></li>{{end}}{{end}}{{end}}
+
+{{define "search"}}<form class="d-flex gap-2 mb-3" method="get" action="{{.Base}}"><input class="form-control" type="search" name="q" value="{{.Search}}" placeholder="Cari..." aria-label="Cari"><button class="btn btn-outline-primary" aria-label="Cari"><i class="bi bi-search"></i></button></form>{{end}}
+
+{{define "pager"}}<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2"><span class="small text-body-secondary">{{.Total}} data</span>{{if .Pages}}<ul class="pagination pagination-sm mb-0">{{range .Pages}}<li class="page-item{{if .Active}} active{{end}}"><a class="page-link" href="{{.URL}}">{{.N}}</a></li>{{end}}</ul>{{end}}</div>{{end}}
+
+{{define "turnstile"}}{{with .Turnstile}}<div class="cf-turnstile mb-3" data-sitekey="{{.SiteKey}}" data-theme="{{.Theme}}" data-size="{{.Size}}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{{end}}{{end}}

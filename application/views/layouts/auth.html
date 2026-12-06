@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="id" data-bs-theme="light" data-theme-default="{{.S.theme_mode}}" data-theme-toggle="{{.S.theme_allow_toggle}}">
+<head>{{template "head" .}}</head>
+<body>
+<div class="auth-shell">
+<aside class="auth-aside{{if .AuthImage}} has-image{{end}}" {{.AuthImage}}><div class="auth-aside-inner">
+{{template "brand" .}}
+<h2 class="auth-headline">{{or .S.auth_headline .S.app_name}}</h2>
+{{with .S.auth_subtext}}<p class="lead">{{.}}</p>{{end}}
+{{if .AuthPoints}}<ul class="auth-points">{{range .AuthPoints}}<li><i class="bi bi-check-lg"></i><span>{{.}}</span></li>{{end}}</ul>{{end}}
+</div></aside>
+<div class="auth-main">
+<header class="auth-hero">{{template "brand" .}}{{with .S.app_tagline}}<p class="tagline">{{.}}</p>{{end}}</header>
+<div class="auth-top">{{template "theme_toggle" .}}</div>
+<div class="auth-form-wrap">{{template "flash" .}}{{template "content" .}}</div>
+<footer class="auth-foot">{{template "footer" .}}</footer>
+</div></div>
+{{template "foot" .}}
+</body></html>

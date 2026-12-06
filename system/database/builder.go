@@ -67,7 +67,7 @@ func (q *Query) ident(s string) string {
 		return "invalid"
 	}
 	c := `"`
-	if q.db.Driver == "mysql" {
+	if q.db.Driver != "postgre" { // SQLite menganggap "kolom_salah" sebagai teks; backtick tidak
 		c = "`"
 	}
 	parts := strings.Split(s, ".")

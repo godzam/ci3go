@@ -1,4 +1,10 @@
-{{define "content"}}<h1>Daftar</h1>{{range .Errors}}<p class="err">{{.}}</p>{{end}}
-<form method="post" action="{{site_url "register"}}"><input type="hidden" name="csrf_token" value="{{.CSRF}}">
-<input name="name" placeholder="Nama" value="{{index .Values "name"}}"><br><input name="email" placeholder="Email" value="{{index .Values "email"}}"><br>
-<input type="password" name="password" placeholder="Password"><br><input type="password" name="password_confirm" placeholder="Ulangi password"><br><button>Daftar</button></form>{{end}}
+{{define "content"}}<h1 class="auth-title">Buat akun</h1><p class="auth-sub">Daftar untuk mulai memakai {{.S.app_name}}.</p>
+<form method="post" action="{{site_url "register"}}" class="auth-form">{{template "csrf" .CSRF}}
+<div class="mb-3"><label class="form-label" for="name">Nama</label><input class="form-control" name="name" id="name" value="{{.Values.name}}" autocomplete="name" required></div>
+<div class="mb-3"><label class="form-label" for="email">Email</label><input class="form-control" type="email" name="email" id="email" value="{{.Values.email}}" autocomplete="username" required></div>
+<div class="mb-3"><label class="form-label" for="password">Password (min. 8)</label><input class="form-control" type="password" name="password" id="password" autocomplete="new-password" required></div>
+<div class="mb-3"><label class="form-label" for="password_confirm">Ulangi password</label><input class="form-control" type="password" name="password_confirm" id="password_confirm" autocomplete="new-password" required></div>
+{{template "turnstile" .}}
+<button class="btn btn-primary btn-submit w-100">Daftar</button></form>
+{{if eq .S.google_enabled "1"}}<div class="auth-or">atau</div><a class="btn btn-google w-100" href="{{site_url "google/login"}}"><i class="bi bi-google me-2"></i>Daftar dengan Google</a>{{end}}
+<p class="auth-alt">Sudah punya akun? <a href="{{site_url "login"}}">Masuk</a></p>{{end}}

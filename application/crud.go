@@ -408,11 +408,11 @@ func crudForm(c *core.Context) {
 			data["created_at"] = helpers.Now()
 			n, err := c.DB.New().InsertReturning(m.Table, data, "id")
 			c.Check(err)
-			audit(c, "create", m.Slug, strconv.FormatInt(n, 10), m.Title)
+			logEvent(c, "create", m.Slug, strconv.FormatInt(n, 10), m.Title, nil)
 		} else {
 			_, err := c.DB.Where("id", id).Update(m.Table, data)
 			c.Check(err)
-			audit(c, "update", m.Slug, id, m.Title)
+			logEvent(c, "update", m.Slug, id, m.Title, nil)
 		}
 		c.Session.SetFlashdata("success", "Data disimpan.")
 		c.Redirect("admin/c/" + m.Slug)
@@ -435,7 +435,7 @@ func crudDelete(c *core.Context) {
 	}
 	_, err := c.DB.Where("id", c.Arg(1)).Delete(m.Table)
 	c.Check(err)
-	audit(c, "delete", m.Slug, c.Arg(1), m.Title)
+	logEvent(c, "delete", m.Slug, c.Arg(1), m.Title, nil)
 	c.Redirect("admin/c/" + m.Slug)
 }
 
@@ -475,16 +475,6 @@ func crudExport(c *core.Context) {
 	c.Write(b.String())
 }
 
-func superOnly(next core.Handler) core.Handler {
-	return requireLogin(func(c *core.Context) {
-		if currentUser(c).String("role") != "super_admin" {
-			c.Abort(403, "Khusus super admin.")
-			return
-		}
-		next(c)
-	})
-}
-
 func column(f CrudField) db.Field {
 	out := db.Field{Name: f.Name, Type: "VARCHAR", Constraint: "255", Null: true}
 	switch f.Type {
@@ -506,7 +496,7 @@ func column(f CrudField) db.Field {
 
 // CreateModule membuat tabel, menyimpan definisi, dan memberi izin ke role admin.
 func CreateModule(d *db.DB, m Module) error {
-	if !slugRule.MatchString(m.Slug) || slices.Contains(reservedSlugs, m.Slug) || slices.Contains(Permissions, m.Slug+".view") {
+	if !slugRule.MatchString(m.Slug) || slices.Contains(reservedSlugs, m.Slug) || slices.Contains(builtinPermissions(), m.Slug+".view") {
 		return errors.New("Key modul tidak valid atau sudah dipakai.")
 	}
 	if !slugRule.MatchString(m.Table) || slices.Contains(reservedTables, m.Table) || d.TableExists(m.Table) {
@@ -610,7 +600,7 @@ func generator(c *core.Context) {
 			message = err.Error()
 			c.Status(422)
 		} else {
-			audit(c, "create", "generator", m.Slug, m.Title)
+			logEvent(c, "create", "generator", m.Slug, m.Title, nil)
 			c.Session.SetFlashdata("success", "Modul dibuat.")
 			c.Redirect("admin/c/" + m.Slug)
 			return
@@ -642,7 +632,7 @@ func generatorDelete(c *core.Context) {
 		c.Check(err)
 		_, err = c.DB.Where("slug", m.Slug).Delete("crud_modules")
 		c.Check(err)
-		audit(c, "delete", "generator", m.Slug, m.Title)
+		logEvent(c, "delete", "generator", m.Slug, m.Title, nil)
 		c.Redirect("admin/generator")
 		return
 	}

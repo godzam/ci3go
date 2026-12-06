@@ -129,6 +129,36 @@ func (d *DB) DropTable(name string) error {
 	return err
 }
 
+// FieldExists = $this->db->field_exists().
+func (d *DB) FieldExists(column, table string) bool {
+	var q string
+	switch d.Driver {
+	case "sqlite3":
+		q = "SELECT COUNT(*) AS n FROM pragma_table_info(?) WHERE name = ?"
+	case "postgre":
+		q = "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?"
+	default:
+		q = "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?"
+	}
+	rows, err := d.Query(q, table, column)
+	return err == nil && len(rows) == 1 && rows[0].Int("n") > 0
+}
+
+// AddColumn = dbforge->add_column(). Kolom NOT NULL harus punya Default.
+func (d *DB) AddColumn(table string, f Field) error {
+	q := d.New()
+	col, err := d.columnSQL(q, f)
+	if err != nil {
+		return err
+	}
+	s := "ALTER TABLE " + q.ident(table) + " ADD COLUMN " + col
+	if q.err != nil {
+		return q.err
+	}
+	_, err = d.Exec(s)
+	return err
+}
+
 type Migration struct {
 	Version  int64
 	Up, Down func(*DB) error

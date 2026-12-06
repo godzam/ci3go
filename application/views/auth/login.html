@@ -1,4 +1,11 @@
-{{define "content"}}<h1>Masuk</h1>{{with .Message}}<p class="err">{{.}}</p>{{end}}
-<form method="post" action="{{site_url "login"}}"><input type="hidden" name="csrf_token" value="{{.CSRF}}">
-<input type="email" name="email" placeholder="Email" value="{{.Email}}" required><br><input type="password" name="password" placeholder="Password" required><br><button>Masuk</button></form>
-<p><a href="{{site_url "register"}}">Daftar</a></p>{{end}}
+{{define "content"}}<h1 class="auth-title">Masuk</h1><p class="auth-sub">Masuk untuk melanjutkan ke {{.S.app_name}}.</p>
+{{with .Message}}<div class="alert alert-danger" role="alert">{{.}}</div>{{end}}
+<form method="post" action="{{site_url "login"}}" class="auth-form">{{template "csrf" .CSRF}}
+<div class="mb-3"><label class="form-label" for="email">Email</label><div class="input-group"><span class="input-group-text"><i class="bi bi-envelope"></i></span><input class="form-control" type="email" name="email" id="email" value="{{.Email}}" autocomplete="username" required autofocus></div></div>
+<div class="mb-3"><label class="form-label" for="password">Password</label><div class="input-group"><span class="input-group-text"><i class="bi bi-lock"></i></span><input class="form-control" type="password" name="password" id="password" autocomplete="current-password" required><button type="button" class="btn btn-reveal" data-toggle-password="password" aria-label="Tampilkan password" aria-pressed="false"><i class="bi bi-eye"></i></button></div></div>
+{{if eq .S.password_reset_enabled "1"}}<div class="text-end mb-3"><a class="small" href="{{site_url "forgot-password"}}">Lupa password?</a></div>{{end}}
+{{template "turnstile" .}}
+<button class="btn btn-primary btn-submit w-100">Masuk <i class="bi bi-arrow-right ms-1"></i></button></form>
+{{with .Unverified}}<form method="post" action="{{site_url "resend-verification"}}" class="auth-form mt-3">{{template "csrf" $.CSRF}}<input type="hidden" name="email" value="{{.}}"><button class="btn btn-outline-primary w-100">Kirim ulang tautan konfirmasi</button></form>{{end}}
+{{if eq .S.google_enabled "1"}}<div class="auth-or">atau</div><a class="btn btn-google w-100" href="{{site_url "google/login"}}"><i class="bi bi-google me-2"></i>Masuk dengan Google</a>{{end}}
+<p class="auth-alt">Belum punya akun? <a href="{{site_url "register"}}">Daftar</a></p>{{end}}

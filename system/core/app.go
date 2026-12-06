@@ -13,11 +13,15 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/godzam/ci3go/system/cache"
 	"github.com/godzam/ci3go/system/database"
 	"github.com/godzam/ci3go/system/helpers"
 	"github.com/godzam/ci3go/system/session"
@@ -49,10 +53,18 @@ type App struct {
 	GoPaths []string
 	// Shared = data yang tersedia di semua view.
 	Shared func(c *Context) map[string]any
+	// ErrorPage menggantikan halaman error bawaan (404, 403, ...). Return false untuk memakai bawaan.
+	ErrorPage func(c *Context, code int, message string) bool
+	// AssetPath dilayani di /go-assets/, UploadPath di /uploads/.
+	AssetPath, UploadPath string
+	Cache                 cache.Store // $this->cache
+	Funcs                 template.FuncMap
+	cache                 sync.Map
 }
 
 func New() *App {
-	return &App{ViewPath: "application/views", MaxBody: 10 << 20, controllers: map[string]Methods{}}
+	return &App{Cache: cache.NewMemory(), ViewPath: "application/views", AssetPath: "assets", UploadPath: "uploads", MaxBody: 55 << 20,
+		controllers: map[string]Methods{}, Funcs: template.FuncMap{}}
 }
 
 // Controller mendaftarkan "modul/controller".
@@ -85,28 +97,28 @@ func (a *App) LegacyPHP(target string) error {
 	return nil
 }
 
-func (a *App) resolve(verb, path string) (Handler, []string) {
-	if path != "" {
+func (a *App) resolve(verb, uri string) (Handler, []string) {
+	if uri != "" {
 		for _, r := range a.routes {
 			if r.verb != "" && r.verb != verb {
 				continue
 			}
-			if m := r.re.FindStringSubmatchIndex(path); m != nil {
-				path = string(r.re.ExpandString(nil, r.target, path, m))
+			if m := r.re.FindStringSubmatchIndex(uri); m != nil {
+				uri = string(r.re.ExpandString(nil, r.target, uri, m))
 				break
 			}
 		}
 	} else {
 		for _, r := range a.routes {
 			if r.re.String() == "^(?:default_controller)$" {
-				path = r.target
+				uri = r.target
 			}
 		}
 	}
-	if path == "" {
+	if uri == "" {
 		return nil, nil
 	}
-	s := strings.Split(path, "/")
+	s := strings.Split(uri, "/")
 	try := func(ctrl, method string, rest []string) (Handler, []string) {
 		if strings.HasPrefix(method, "_") {
 			return nil, nil
@@ -137,10 +149,10 @@ func (a *App) resolve(verb, path string) (Handler, []string) {
 	return try(s[0]+"/"+s[0], m, rest)
 }
 
-func (a *App) ownedByGo(path string) bool {
+func (a *App) ownedByGo(uri string) bool {
 	for _, p := range a.GoPaths {
 		p = strings.Trim(strings.TrimSpace(p), "/")
-		if p == "*" || (p != "" && (path == p || strings.HasPrefix(path, p+"/"))) {
+		if p == "*" || (p != "" && (uri == p || strings.HasPrefix(uri, p+"/"))) {
 			return true
 		}
 	}
@@ -148,9 +160,13 @@ func (a *App) ownedByGo(path string) bool {
 }
 
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	path := strings.Trim(r.URL.Path, "/")
-	h, args := a.resolve(r.Method, path)
-	if a.fallback != nil && !a.ownedByGo(path) {
+	if a.serveStatic(w, r) {
+		return
+	}
+	started := time.Now()
+	uri := strings.Trim(r.URL.Path, "/")
+	h, args := a.resolve(r.Method, uri)
+	if a.fallback != nil && !a.ownedByGo(uri) {
 		h = nil
 	}
 	if h == nil && a.fallback != nil {
@@ -161,25 +177,36 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	head.Set("X-Content-Type-Options", "nosniff")
 	head.Set("X-Frame-Options", "SAMEORIGIN")
 	head.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-	head.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'")
+	head.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
 	r.Body = http.MaxBytesReader(w, r.Body, a.MaxBody)
-	c := &Context{App: a, W: w, R: r, Args: args, status: 200}
+	c := &Context{App: a, W: w, R: r, Args: args, status: 200, Path: uri, Started: started}
 	if a.DB != nil {
 		c.DB = a.DB.WithContext(r.Context())
+		if !a.Production {
+			c.DB = c.DB.WithLogger(func(q string, d time.Duration) { c.Queries = append(c.Queries, QueryLog{q, d}) })
+		}
 	}
 	c.Session = a.Sessions.Start(r)
 	defer func() {
 		if p := recover(); p != nil {
-			log.Printf("panic %s %s: %v", r.Method, r.URL.Path, p)
-			msg := "Terjadi kesalahan pada server."
-			if !a.Production {
-				msg = template.HTMLEscapeString(toString(p))
-			}
+			log.Printf("panic %s %s: %v\n%s", r.Method, r.URL.Path, p, debug.Stack())
 			c.body.Reset()
 			c.status, c.redirect = 500, ""
-			c.body.WriteString("<h1>500</h1><p>" + msg + "</p>")
+			c.W.Header().Del("Content-Disposition")
+			c.W.Header().Set("Content-Type", "text/html; charset=utf-8")
+			c.body.WriteString("<!doctype html><meta name=viewport content='width=device-width'><h1>500</h1><p>Terjadi kesalahan pada server.</p>")
+			if !a.Production {
+				c.body.WriteString("<pre style='white-space:pre-wrap'>" + template.HTMLEscapeString(toString(p)+"\n\n"+string(debug.Stack())) + "</pre>")
+			}
 		}
 		c.flush()
+	}()
+	defer func() {
+		if r.MultipartForm != nil {
+			if err := r.MultipartForm.RemoveAll(); err != nil {
+				log.Printf("hapus file sementara: %v", err)
+			}
+		}
 	}()
 	if h == nil {
 		c.Abort(404, "Halaman tidak ditemukan.")
@@ -204,6 +231,60 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h(c)
 }
 
+// serveStatic melayani aset aplikasi dan file unggahan. Daftar folder dan dotfile ditolak.
+func (a *App) serveStatic(w http.ResponseWriter, r *http.Request) bool {
+	var root, rel string
+	upload := false
+	if p, ok := strings.CutPrefix(r.URL.Path, "/go-assets/"); ok {
+		root, rel = a.AssetPath, p
+	} else if p, ok := strings.CutPrefix(r.URL.Path, "/uploads/"); ok {
+		root, rel, upload = a.UploadPath, p, true
+	} else {
+		return false
+	}
+	clean := strings.TrimPrefix(path.Clean("/"+rel), "/")
+	if r.Method != "GET" && r.Method != "HEAD" {
+		return false
+	}
+	var info os.FileInfo
+	var f *os.File
+	if !strings.Contains("/"+clean, "/.") && !strings.Contains(clean, `\`) && clean != "" {
+		if dir, err := os.OpenRoot(root); err == nil {
+			f, err = dir.Open(clean)
+			dir.Close()
+			if err == nil {
+				defer f.Close()
+				info, err = f.Stat()
+				if err != nil {
+					info = nil
+				}
+			}
+		}
+	}
+	if info == nil || !info.Mode().IsRegular() {
+		if upload && a.fallback != nil {
+			return false // mungkin file milik aplikasi PHP
+		}
+		http.NotFound(w, r)
+		return true
+	}
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	if upload {
+		h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; sandbox")
+		switch strings.ToLower(path.Ext(clean)) {
+		case ".jpg", ".jpeg", ".png", ".gif", ".webp":
+		default:
+			h.Set("Content-Disposition", "attachment")
+			h.Set("Content-Type", "application/octet-stream")
+		}
+	} else {
+		h.Set("Cache-Control", "public, max-age=3600")
+	}
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+	return true
+}
+
 func toString(v any) string {
 	if e, ok := v.(error); ok {
 		return e.Error()
@@ -214,6 +295,11 @@ func toString(v any) string {
 	return "error"
 }
 
+type QueryLog struct {
+	SQL  string
+	Time time.Duration
+}
+
 // Context menggantikan "super object" $this di CI3, satu per request.
 type Context struct {
 	App      *App
@@ -222,7 +308,13 @@ type Context struct {
 	DB       *database.DB
 	Session  *session.Session
 	Args     []string
+	Path     string
+	Layout   string // admin | auth | public
 	Data     map[string]any
+	Queries  []QueryLog
+	Started  time.Time
+	Cache    map[string]any // cache per request
+	CSPExtra string         // origin tambahan untuk script/frame (mis. Turnstile)
 	body     bytes.Buffer
 	status   int
 	redirect string
@@ -234,6 +326,15 @@ func (c *Context) flush() {
 		http.Error(c.W, "session error", 500)
 		return
 	}
+	if c.W.Header().Get("Content-Security-Policy") == "" {
+		extra, widget := "", ""
+		if c.CSPExtra != "" {
+			extra = " " + c.CSPExtra
+			widget = "; frame-src " + c.CSPExtra + "; connect-src 'self' " + c.CSPExtra
+		}
+		c.W.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'"+extra+
+			"; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; frame-ancestors 'self'; base-uri 'self'"+widget)
+	}
 	if c.redirect != "" {
 		http.Redirect(c.W, c.R, c.redirect, http.StatusSeeOther)
 		return
@@ -242,7 +343,9 @@ func (c *Context) flush() {
 		c.W.Header().Set("Content-Type", "text/html; charset=utf-8")
 	}
 	c.W.WriteHeader(c.status)
-	c.W.Write(c.body.Bytes())
+	if _, err := c.W.Write(c.body.Bytes()); err != nil {
+		log.Printf("kirim respons: %v", err)
+	}
 }
 
 // Arg = argumen method ke-i dari URL.
@@ -297,6 +400,9 @@ func (c *Context) Abort(code int, msg string) {
 		c.JSON(code, map[string]string{"error": msg})
 		return
 	}
+	if c.App.ErrorPage != nil && c.App.ErrorPage(c, code, msg) {
+		return
+	}
 	c.body.WriteString("<!doctype html><h1>" + http.StatusText(code) + "</h1><p>" + template.HTMLEscapeString(msg) + "</p>")
 }
 
@@ -309,6 +415,57 @@ func (c *Context) CSRFToken() string {
 	return t
 }
 
+func (a *App) template(layout, name string) (*template.Template, error) {
+	key := layout + "|" + name
+	if a.Production {
+		if t, ok := a.cache.Load(key); ok {
+			return t.(*template.Template), nil
+		}
+	}
+	file := filepath.Join(a.ViewPath, filepath.Clean("/"+name)+".html")
+	if _, err := os.Stat(file); err != nil {
+		return nil, errors.New("view tidak ditemukan: " + name)
+	}
+	funcs := template.FuncMap{
+		"site_url": func(p string) string { return strings.TrimRight(a.BaseURL, "/") + "/" + strings.TrimLeft(p, "/") },
+		"asset":    func(p string) string { return strings.TrimRight(a.BaseURL, "/") + "/go-assets/" + p },
+		"safe":     func(s string) template.HTML { return template.HTML(s) }, // hanya untuk HTML yang sudah disanitasi
+	}
+	funcs["date"] = func(v any) string {
+		s := toString(v)
+		if v == nil {
+			return "-"
+		}
+		if len(s) >= 19 && s[10] == 'T' {
+			s = s[:10] + " " + s[11:19]
+		}
+		return s
+	}
+	funcs["str"] = func(v any) string { return database.Row{"v": v}.String("v") }
+	funcs["initial"] = func(v any) string {
+		for _, r := range (database.Row{"v": v}).String("v") {
+			return strings.ToUpper(string(r))
+		}
+		return "?"
+	}
+	funcs["slug"] = func(s string) string { return helpers.URLTitle(s, "-") }
+	for k, v := range helpers.FuncMap() {
+		funcs[k] = v
+	}
+	for k, v := range a.Funcs {
+		funcs[k] = v
+	}
+	files := []string{filepath.Join(a.ViewPath, "layouts", layout+".html"), filepath.Join(a.ViewPath, "layouts", "partials.html"), file}
+	t, err := template.New(layout + ".html").Funcs(funcs).ParseFiles(files...)
+	if err != nil {
+		return nil, err
+	}
+	if a.Production {
+		a.cache.Store(key, t)
+	}
+	return t, nil
+}
+
 // View = $this->load->view() di dalam layout. Output otomatis di-escape.
 func (c *Context) View(name string, data map[string]any) {
 	if data == nil {
@@ -319,23 +476,39 @@ func (c *Context) View(name string, data map[string]any) {
 			data[k] = v
 		}
 	}
-	if c.App.Shared != nil {
-		for k, v := range c.App.Shared(c) {
-			data[k] = v
-		}
+	layout := c.Layout
+	if layout == "" {
+		layout = "admin"
 	}
 	data["CSRF"] = c.CSRFToken()
-	data["Success"] = c.Session.Flashdata("success")
-	data["Error_flash"] = c.Session.Flashdata("error")
-	funcs := template.FuncMap{"site_url": c.SiteURL, "date": func(t time.Time) string { return t.Format("02-01-2006") }}
-	for k, v := range helpers.FuncMap() {
-		funcs[k] = v
+	data["Path"] = c.Path
+	for k, name := range map[string]string{"Success": "success", "ErrorFlash": "error"} {
+		if _, ok := data[k]; !ok {
+			data[k] = c.Session.Flashdata(name)
+		}
 	}
-	file := filepath.Join(c.App.ViewPath, filepath.Clean("/"+name)+".html")
-	if _, err := os.Stat(file); err != nil {
-		panic("view tidak ditemukan: " + name)
+	if c.App.Shared != nil {
+		for k, v := range c.App.Shared(c) {
+			if _, ok := data[k]; !ok {
+				data[k] = v
+			}
+		}
 	}
-	t, err := template.New("main.html").Funcs(funcs).ParseFiles(filepath.Join(c.App.ViewPath, "layouts", "main.html"), file)
+	t, err := c.App.template(layout, name)
 	c.Check(err)
-	c.Check(t.ExecuteTemplate(&c.body, "main.html", data))
+	var out bytes.Buffer
+	c.Check(t.ExecuteTemplate(&out, layout+".html", data))
+	c.body.Write(out.Bytes())
+}
+
+// Header = $this->output->set_header().
+func (c *Context) Header(k, v string) { c.W.Header().Set(k, v) }
+
+// RedirectURL mengalihkan ke alamat lengkap (mis. layanan luar).
+func (c *Context) RedirectURL(u string) { c.redirect = u }
+
+// PostAll = semua nilai field (checkbox, multiselect).
+func (c *Context) PostAll(k string) []string {
+	c.R.PostFormValue(k) // memastikan form sudah diurai
+	return c.R.PostForm[k]
 }
