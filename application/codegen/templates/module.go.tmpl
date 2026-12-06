@@ -1,0 +1,92 @@
+// ci3go:generated oleh make:crud — boleh diedit. Folder ini berdiri sendiri: salin ke application/modules/ aplikasi lain,
+// daftarkan di modules.go, dan modul <% .Slug %> ikut jalan lengkap dengan izin, menu, dan migrasinya.
+package <% .Pkg %>
+
+import (
+	"embed"
+
+	"<% .Mod %>/application"
+	db "<% .Mod %>/system/database"
+	"<% .Mod %>/system/core"
+)
+
+//go:embed views
+var viewFS embed.FS
+
+// Module mendaftarkan modul <% .Title %> ke kernel (lihat application.Module).
+func Module() application.Module {
+	return application.Module{
+		Name:  slug,
+		Order: 100,
+		Controllers: map[string]core.Methods{
+			"<% .Slug %>/<% .Slug %>": {
+				"index": application.Require("<% .Slug %>.view", index),
+<%- if .Create %>
+				"create": application.Require("<% .Slug %>.create", form),
+<%- end %>
+<%- if .Edit %>
+				"edit": application.Require("<% .Slug %>.edit", form),
+<%- end %>
+<%- if .Delete %>
+				"delete": application.Require("<% .Slug %>.delete", remove),
+<%- end %>
+<%- if .Exports %>
+				"export": application.Require("<% .Slug %>.export", export),
+<%- end %>
+			},
+		},
+		Routes: [][2]string{
+			{"admin/<% .Slug %>", "<% .Slug %>/<% .Slug %>/index"},
+<%- if .Create %>
+			{"admin/<% .Slug %>/create", "<% .Slug %>/<% .Slug %>/create"},
+<%- end %>
+<%- if .Edit %>
+			{"admin/<% .Slug %>/edit/(:num)", "<% .Slug %>/<% .Slug %>/edit/$1"},
+<%- end %>
+<%- if .Delete %>
+			{"admin/<% .Slug %>/delete/(:num)", "<% .Slug %>/<% .Slug %>/delete/$1"},
+<%- end %>
+<%- if .Exports %>
+			{"admin/<% .Slug %>/export", "<% .Slug %>/<% .Slug %>/export"},
+			{"admin/<% .Slug %>/export/(csv|xlsx|pdf)", "<% .Slug %>/<% .Slug %>/export/$1"},
+<%- end %>
+		},
+		// RBAC: izin muncul di halaman Role dan dicek oleh application.Require di atas.
+		Permissions: []application.PermGroup{application.Group("<% .Slug %>", <% q .Title %>,
+<%- range .Perms %>
+			"<% .Key %>", <% q .Label %>,
+<%- end %>
+		)},
+		Menu: []application.MenuItem{
+			{Section: "Modul"},
+			{Label: <% q .Title %>, Icon: <% q .Icon %>, URL: "admin/<% .Slug %>", Permission: "<% .Slug %>.view"},
+		},
+		Migrations: migrations,
+		Views:      application.ViewsOf(viewFS),
+	}
+}
+
+// migrations membuat tabel <% .Table %> (dilewati bila sudah ada, mis. hasil modul dinamis)
+// dan memberi admin semua izin modul ini.
+var migrations = []db.Migration{
+	{Version: <% .Version %>, Up: func(d *db.DB) error {
+		fields := []db.Field{application.ID(),
+<%- range .Fields %>
+			<% template "column" . %>,
+<%- end %>
+			application.Date("created_at"), application.Date("updated_at")}
+		if err := application.Table(d, Table, fields, []string{"id"}); err != nil {
+			return err
+		}
+		return application.Grant(d, "admin", <% range $i, $p := .Perms %><% if $i %>, <% end %>"<% $.Slug %>.<% $p.Key %>"<% end %>)
+	}},
+}
+<%- define "column" -%>
+<%- if eq .Type "textarea" %>{Name: <% q .Name %>, Type: "TEXT", Null: true}
+<%- else if eq .Type "multiselect" %>{Name: <% q .Name %>, Type: "TEXT", Null: true}
+<%- else if eq .Type "number" %><% if .Integer %>{Name: <% q .Name %>, Type: "BIGINT", Null: true}<% else %>{Name: <% q .Name %>, Type: "DECIMAL", Constraint: "15,2", Null: true}<% end %>
+<%- else if eq .Type "date" %>{Name: <% q .Name %>, Type: "DATE", Null: true}
+<%- else if or (eq .Type "email") (eq .Type "select") (eq .Type "radio") %>{Name: <% q .Name %>, Type: "VARCHAR", Constraint: "190", Null: true}
+<%- else %>{Name: <% q .Name %>, Type: "VARCHAR", Constraint: "255", Null: true}
+<%- end %>
+<%- end %>

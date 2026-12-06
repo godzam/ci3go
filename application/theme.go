@@ -21,19 +21,25 @@ func toRGB(hex string) rgb {
 	}
 	return rgb{float64(n >> 16), float64(n >> 8 & 255), float64(n & 255)}
 }
+
 func (c rgb) hex() string {
 	f := func(v float64) int { return int(math.Round(min(max(v, 0), 255))) }
 	return fmt.Sprintf("#%02x%02x%02x", f(c[0]), f(c[1]), f(c[2]))
 }
+
 func (c rgb) list() string { return fmt.Sprintf("%.0f, %.0f, %.0f", c[0], c[1], c[2]) }
+
 func (c rgb) mix(o rgb, w float64) rgb {
 	for i := range c {
 		c[i] = math.Round(c[i] + (o[i]-c[i])*w)
 	}
 	return c
 }
+
 func (c rgb) shade(w float64) rgb { return c.mix(rgb{}, w) }
-func (c rgb) tint(w float64) rgb  { return c.mix(rgb{255, 255, 255}, w) }
+
+func (c rgb) tint(w float64) rgb { return c.mix(rgb{255, 255, 255}, w) }
+
 func (c rgb) luminance() float64 {
 	var v [3]float64
 	for i, x := range c {
@@ -46,10 +52,12 @@ func (c rgb) luminance() float64 {
 	}
 	return 0.2126*v[0] + 0.7152*v[1] + 0.0722*v[2]
 }
+
 func ratio(a, b rgb) float64 {
 	x, y := a.luminance(), b.luminance()
 	return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 }
+
 func (c rgb) contrast() string {
 	white := ratio(c, rgb{255, 255, 255})
 	if white >= 4.5 || ratio(c, rgb{}) <= white {

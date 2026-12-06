@@ -8,6 +8,7 @@ import (
 	"errors"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -15,7 +16,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -43,7 +43,8 @@ type App struct {
 	DB          *database.DB
 	Sessions    *session.Manager
 	BaseURL     string
-	ViewPath    string
+	ViewPath    string // folder di disk yang menimpa view bawaan modul (seperti tema)
+	views       map[string]fs.FS
 	Production  bool
 	TrustProxy  bool
 	MaxBody     int64
@@ -68,7 +69,7 @@ type App struct {
 }
 
 func New() *App {
-	return &App{Cache: cache.NewMemory(), ViewPath: "application/views", AssetPath: "assets", UploadPath: "uploads", MaxBody: 55 << 20,
+	return &App{Cache: cache.NewMemory(), ViewPath: "application/views", views: map[string]fs.FS{}, AssetPath: "assets", UploadPath: "uploads", MaxBody: 55 << 20,
 		controllers: map[string]Methods{}, Funcs: template.FuncMap{}}
 }
 
@@ -432,6 +433,31 @@ func (c *Context) CSRFToken() string {
 	return t
 }
 
+// AddViews mendaftarkan view milik sebuah modul. prefix "" = view induk
+// (layouts/ dan errors/); selain itu c.View("prefix/nama") membaca nama.html
+// dari fsys. File di ViewPath (disk) menimpa yang terdaftar.
+func (a *App) AddViews(prefix string, fsys fs.FS) { a.views[prefix] = fsys }
+
+func (a *App) readView(name string) ([]byte, error) {
+	name = strings.TrimPrefix(path.Clean("/"+name), "/") + ".html"
+	if root, err := os.OpenRoot(a.ViewPath); err == nil {
+		b, err := root.ReadFile(name)
+		root.Close()
+		if err == nil {
+			return b, nil
+		}
+	}
+	if prefix, rest, ok := strings.Cut(name, "/"); ok {
+		if fsys, ok := a.views[prefix]; ok {
+			return fs.ReadFile(fsys, rest)
+		}
+	}
+	if fsys, ok := a.views[""]; ok {
+		return fs.ReadFile(fsys, name)
+	}
+	return nil, fs.ErrNotExist
+}
+
 func (a *App) template(layout, name string) (*template.Template, error) {
 	key := layout + "|" + name
 	if a.Production {
@@ -439,8 +465,8 @@ func (a *App) template(layout, name string) (*template.Template, error) {
 			return t.(*template.Template), nil
 		}
 	}
-	file := filepath.Join(a.ViewPath, filepath.Clean("/"+name)+".html")
-	if _, err := os.Stat(file); err != nil {
+	body, err := a.readView(name)
+	if err != nil {
 		return nil, errors.New("view tidak ditemukan: " + name)
 	}
 	funcs := template.FuncMap{
@@ -472,10 +498,21 @@ func (a *App) template(layout, name string) (*template.Template, error) {
 	for k, v := range a.Funcs {
 		funcs[k] = v
 	}
-	files := []string{filepath.Join(a.ViewPath, "layouts", layout+".html"), filepath.Join(a.ViewPath, "layouts", "partials.html"), file}
-	t, err := template.New(layout + ".html").Funcs(funcs).ParseFiles(files...)
-	if err != nil {
-		return nil, err
+	t := template.New(layout + ".html").Funcs(funcs)
+	for _, part := range []struct{ name, view string }{{layout + ".html", "layouts/" + layout}, {"partials.html", "layouts/partials"}, {"view", name}} {
+		src := body
+		if part.view != name {
+			if src, err = a.readView(part.view); err != nil {
+				return nil, errors.New("view tidak ditemukan: " + part.view)
+			}
+		}
+		nt := t
+		if part.name != layout+".html" {
+			nt = t.New(part.name)
+		}
+		if _, err := nt.Parse(string(src)); err != nil {
+			return nil, err
+		}
 	}
 	if a.Production {
 		a.cache.Store(key, t)

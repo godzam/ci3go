@@ -1,0 +1,194 @@
+package <% .Pkg %>_test
+
+import (
+	"net/url"
+	"strconv"
+	"testing"
+
+	"<% .Mod %>/application"
+	"<% .Mod %>/application/apptest"
+	"<% .Mod %>/application/modules"
+	"<% .Mod %>/application/modules/<% .Pkg %>"
+	db "<% .Mod %>/system/database"
+)
+
+// sample mengisi form dengan nilai yang lolos validasi (n=0 tambah, n=1 ubah).
+func sample(t *testing.T, env *apptest.Env, n int) url.Values {
+	t.Helper()
+	form := url.Values{}
+<%- range .Fields %>
+<%- if .IsFile %>
+<%- else if eq .Type "multiselect" %>
+<%- if .TableOpt %>
+	{
+		row, err := env.DB.From(<% q .TableOpt.Table %>).Select(<% q .TableOpt.ValueColumn %>).Limit(1).Row()
+		if err != nil || row == nil {
+			t.Skip("tabel pilihan <% .TableOpt.Table %> masih kosong; isi dulu agar tes ini bisa jalan")
+		}
+		form.Add(<% q .Name %>, row.String(<% q .TableOpt.ValueColumn %>))
+	}
+<%- else %>
+	form.Add(<% q .Name %>, <% q (.Sample 0) %>)
+<%- end %>
+<%- else if and .TableOpt (or (eq .Type "select") (eq .Type "radio")) %>
+	{
+		row, err := env.DB.From(<% q .TableOpt.Table %>).Select(<% q .TableOpt.ValueColumn %>).Limit(1).Row()
+		if err != nil || row == nil {
+			t.Skip("tabel pilihan <% .TableOpt.Table %> masih kosong; isi dulu agar tes ini bisa jalan")
+		}
+		form.Set(<% q .Name %>, row.String(<% q .TableOpt.ValueColumn %>))
+	}
+<%- else if .Unique %>
+	form.Set(<% q .Name %>, <% q (.Sample 0) %>+"-"+strconv.Itoa(n))
+<%- else %>
+	form.Set(<% q .Name %>, []string{<% q (.Sample 0) %>, <% q (.Sample 1) %>}[n])
+<%- end %>
+<%- end %>
+	return form
+}
+
+<% if .HasUpload %>
+func files() map[string]apptest.File {
+	return map[string]apptest.File{
+<%- range .Fields %><% if .IsFile %>
+		<% q .Name %>: {Name: "contoh.<% if eq .Type "image" %>png<% else %><% index (upload .).Types 0 %><% end %>", Data: <% if eq .Type "image" %>apptest.PNG()<% else %>[]byte("isi file contoh")<% end %>},
+<%- end %><% end %>
+	}
+}
+<% end %>
+// newEnv menjalankan aplikasi uji lengkap; modul ini didaftarkan sendiri (idempoten) supaya tes
+// tetap jalan walau folder ini baru disalin dan belum tercatat di modules/generated.go.
+func newEnv(t *testing.T) *apptest.Env {
+	t.Helper()
+	modules.Register()
+	application.Use(<% .Pkg %>.Module())
+	return apptest.New(t, <% q .Table %>)
+}
+
+func TestCRUD(t *testing.T) {
+	env := newEnv(t)
+	b := env.Browser()
+	b.Login(apptest.AdminEmail, apptest.AdminPassword)
+	b.Want("GET", "/admin/<% .Slug %>", nil, 200, "Tidak ada data")
+<%- if .Create %>
+
+	// validasi: form kosong ditolak
+<%- if .HasUpload %>
+	b.PostMultipart("/admin/<% .Slug %>/create", "/admin/<% .Slug %>/create", url.Values{}, nil, 422, "wajib")
+<%- else %>
+	b.Post("/admin/<% .Slug %>/create", "/admin/<% .Slug %>/create", url.Values{}, 422, "wajib")
+<%- end %>
+
+	// tambah
+<%- if .HasUpload %>
+	b.PostMultipart("/admin/<% .Slug %>/create", "/admin/<% .Slug %>/create", sample(t, env, 0), files(), 200, "Data disimpan")
+<%- else %>
+	b.Post("/admin/<% .Slug %>/create", "/admin/<% .Slug %>/create", sample(t, env, 0), 200, "Data disimpan")
+<%- end %>
+	row, err := env.DB.New().OrderBy("id", "desc").Row(<% .Pkg %>.Table)
+	if err != nil || row == nil {
+		t.Fatalf("baris tidak tersimpan: %v", err)
+	}
+	id := row.String("id")
+	saved, err := <% .Pkg %>.Find(env.DB, id)
+	if err != nil || saved == nil {
+		t.Fatalf("Find: %v", err)
+	}
+<%- range .Fields %><% if or (eq .Type "text") (eq .Type "email") (eq .Type "textarea") %><% if not .TableOpt %>
+	if saved.<% .Go %> != <% q (.Sample 0) %><% if .Unique %>+"-0"<% end %> {
+		t.Fatalf("<% .Name %> tersimpan %q", saved.<% .Go %>)
+	}
+<%- end %><% end %><% end %>
+<%- range .Fields %><% if eq .Type "password" %>
+	if saved.<% .Go %> == "" || saved.<% .Go %> == <% q (.Sample 0) %> {
+		t.Fatalf("<% .Name %> harus tersimpan sebagai hash, dapat %q", saved.<% .Go %>)
+	}
+<%- end %><% end %>
+<%- if .HasUpload %>
+	for _, name := range []string{<% range .Fields %><% if .IsFile %><% q .Name %>, <% end %><% end %>} {
+		if row.String(name) == "" {
+			t.Fatalf("file %s tidak tersimpan", name)
+		}
+	}
+<%- end %>
+	b.Want("GET", "/admin/<% .Slug %>", nil, 200, "#"+id)
+<%- range .Fields %><% if .Unique %>
+
+	// kolom unik tidak boleh ganda
+<%- if $.HasUpload %>
+	b.PostMultipart("/admin/<% $.Slug %>/create", "/admin/<% $.Slug %>/create", sampleSame(t, env), files(), 422, "sudah dipakai")
+<%- else %>
+	b.Post("/admin/<% $.Slug %>/create", "/admin/<% $.Slug %>/create", sampleSame(t, env), 422, "sudah dipakai")
+<%- end %>
+<%- end %><% end %>
+<%- if .Edit %>
+
+	// ubah
+<%- if .HasUpload %>
+	b.PostMultipart("/admin/<% .Slug %>/edit/"+id, "/admin/<% .Slug %>/edit/"+id, sample(t, env, 1), nil, 200, "Data disimpan")
+<%- else %>
+	b.Post("/admin/<% .Slug %>/edit/"+id, "/admin/<% .Slug %>/edit/"+id, sample(t, env, 1), 200, "Data disimpan")
+<%- end %>
+	changed, err := <% .Pkg %>.Find(env.DB, id)
+	if err != nil || changed == nil {
+		t.Fatalf("Find setelah ubah: %v", err)
+	}
+<%- range .Fields %><% if or (eq .Type "text") (eq .Type "email") (eq .Type "textarea") %><% if not .TableOpt %><% if not .Unique %>
+	if changed.<% .Go %> != <% q (.Sample 1) %> {
+		t.Fatalf("<% .Name %> setelah ubah %q", changed.<% .Go %>)
+	}
+<%- end %><% end %><% end %><% end %>
+	b.Want("GET", "/admin/<% .Slug %>/edit/"+id, nil, 200, "Simpan")
+	b.Want("GET", "/admin/<% .Slug %>/edit/999999", nil, 404, "tidak ditemukan")
+<%- end %>
+<%- else %>
+	// modul ini tanpa aksi tambah/ubah: isi tabel langsung lewat model.
+<%- end %>
+<%- range .Exports %>
+
+	b.Want("GET", "/admin/<% $.Slug %>/export/<% . %>", nil, 200, "")
+<%- end %>
+<%- if .Delete %>
+
+	// hapus
+<%- if .Create %>
+	b.Post("/admin/<% .Slug %>", "/admin/<% .Slug %>/delete/"+id, nil, 200, "Data dihapus")
+	if gone, _ := <% .Pkg %>.Find(env.DB, id); gone != nil {
+		t.Fatal("baris masih ada setelah dihapus")
+	}
+<%- end %>
+<%- end %>
+
+	// RBAC: pengguna biasa tidak punya izin sampai diberi
+	if err := application.CreateUser(env.DB, "Budi", "budi@example.test", "rahasia123", "user"); err != nil {
+		t.Fatal(err)
+	}
+	u := env.Browser()
+	u.Login("budi@example.test", "rahasia123")
+	u.Want("GET", "/admin/<% .Slug %>", nil, 403, "izin")
+	role, err := env.DB.Where("slug", "user").Row("roles")
+	if err != nil || role == nil {
+		t.Fatalf("role user: %v", err)
+	}
+	if _, err := env.DB.Insert("role_permissions", db.Row{"role_id": role["id"], "permission": "<% .Slug %>.view"}); err != nil {
+		t.Fatal(err)
+	}
+	u.Want("GET", "/admin/<% .Slug %>", nil, 200, "<h1>")
+<%- if .Create %>
+	u.Want("GET", "/admin/<% .Slug %>/create", nil, 403, "izin")
+<%- end %>
+}
+<%- if .Create %><% $unique := false %><% range .Fields %><% if .Unique %><% $unique = true %><% end %><% end %>
+<%- if $unique %>
+
+// sampleSame = isian yang sama persis dengan data pertama (untuk menguji kolom unik).
+func sampleSame(t *testing.T, env *apptest.Env) url.Values {
+	t.Helper()
+	form := sample(t, env, 0)
+<%- range .Fields %><% if .Unique %>
+	form.Set(<% q .Name %>, <% q (.Sample 0) %>+"-0")
+<%- end %><% end %>
+	return form
+}
+<%- end %>
+<%- end %>

@@ -13,7 +13,7 @@ var (
 )
 
 // safeLink = App\Page\Links::safe: alamat relatif, #, http(s), mailto, atau tel.
-func safeLink(u string) (string, bool) {
+func SafeLink(u string) (string, bool) {
 	u = strings.TrimSpace(u)
 	if u == "" || len(u) > 2000 || badURLRe.MatchString(u) || strings.HasPrefix(u, "//") {
 		return "", false
@@ -33,8 +33,8 @@ func safeLink(u string) (string, bool) {
 	return u, true
 }
 
-func resolveLink(u string, site func(string) string) string {
-	s, ok := safeLink(u)
+func ResolveLink(u string, site func(string) string) string {
+	s, ok := SafeLink(u)
 	if !ok {
 		return ""
 	}

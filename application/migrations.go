@@ -6,12 +6,14 @@ import (
 	"github.com/godzam/ci3go/system/helpers"
 )
 
-func id() db.Field {
+func ID() db.Field {
 	return db.Field{Name: "id", Type: "INT", Constraint: "11", Unsigned: true, AutoInc: true}
 }
-func str(n, size string, null bool) db.Field {
+
+func Str(n, size string, null bool) db.Field {
 	return db.Field{Name: n, Type: "VARCHAR", Constraint: size, Null: null}
 }
+
 func num(n string, null bool) db.Field {
 	f := db.Field{Name: n, Type: "INT", Constraint: "11", Null: null}
 	if !null {
@@ -19,16 +21,20 @@ func num(n string, null bool) db.Field {
 	}
 	return f
 }
-func ref(n string, null bool) db.Field {
+
+func Ref(n string, null bool) db.Field {
 	f := num(n, null)
 	f.Unsigned = true
 	return f
 }
-func flag(n string, def int) db.Field {
+
+func Flag(n string, def int) db.Field {
 	return db.Field{Name: n, Type: "TINYINT", Constraint: "1", Default: def}
 }
-func long(n string) db.Field { return db.Field{Name: n, Type: "TEXT", Null: true} }
-func date(n string) db.Field { return db.Field{Name: n, Type: "DATETIME", Null: true} }
+
+func Long(n string) db.Field { return db.Field{Name: n, Type: "TEXT", Null: true} }
+
+func Date(n string) db.Field { return db.Field{Name: n, Type: "DATETIME", Null: true} }
 
 type index struct {
 	name    string
@@ -37,7 +43,7 @@ type index struct {
 }
 
 // table membuat tabel beserta indeksnya bila belum ada.
-func table(d *db.DB, name string, fields []db.Field, primary []string, indexes ...index) error {
+func Table(d *db.DB, name string, fields []db.Field, primary []string, indexes ...index) error {
 	if d.TableExists(name) {
 		return nil
 	}
@@ -52,10 +58,11 @@ func table(d *db.DB, name string, fields []db.Field, primary []string, indexes .
 	return nil
 }
 
-func unique(name string, cols ...string) index { return index{name, true, cols} }
-func key(name string, cols ...string) index    { return index{name, false, cols} }
+func Unique(name string, cols ...string) index { return index{name, true, cols} }
 
-func grant(d *db.DB, slug string, permissions ...string) error {
+func Key(name string, cols ...string) index { return index{name, false, cols} }
+
+func Grant(d *db.DB, slug string, permissions ...string) error {
 	r, err := d.Where("slug", slug).Row("roles")
 	if err != nil || r == nil {
 		return err
@@ -79,20 +86,20 @@ func grant(d *db.DB, slug string, permissions ...string) error {
 // langkah aman diulang.
 var Migrations = []db.Migration{
 	{Version: 20260813120000, Up: func(d *db.DB) error {
-		return table(d, "users", []db.Field{id(), str("name", "255", false), str("email", "255", false), str("password", "255", false),
-			{Name: "role", Type: "VARCHAR", Constraint: "50", Default: "user"}, date("created_at"), date("updated_at")},
-			[]string{"id"}, unique("users_unique", "email"))
+		return Table(d, "users", []db.Field{ID(), Str("name", "255", false), Str("email", "255", false), Str("password", "255", false),
+			{Name: "role", Type: "VARCHAR", Constraint: "50", Default: "user"}, Date("created_at"), Date("updated_at")},
+			[]string{"id"}, Unique("users_unique", "email"))
 	}},
 	{Version: 20261001000000, Up: func(d *db.DB) error {
-		return table(d, "settings", []db.Field{str("name", "100", false), long("value"), date("updated_at")}, []string{"name"})
+		return Table(d, "settings", []db.Field{Str("name", "100", false), Long("value"), Date("updated_at")}, []string{"name"})
 	}},
 	{Version: 20261002000000, Up: func(d *db.DB) error {
-		if err := table(d, "roles", []db.Field{id(), str("slug", "50", false), str("name", "100", false), str("description", "255", true),
-			flag("is_system", 0), flag("is_default", 0), date("created_at"), date("updated_at")},
-			[]string{"id"}, unique("roles_unique", "slug")); err != nil {
+		if err := Table(d, "roles", []db.Field{ID(), Str("slug", "50", false), Str("name", "100", false), Str("description", "255", true),
+			Flag("is_system", 0), Flag("is_default", 0), Date("created_at"), Date("updated_at")},
+			[]string{"id"}, Unique("roles_unique", "slug")); err != nil {
 			return err
 		}
-		if err := table(d, "role_permissions", []db.Field{ref("role_id", false), str("permission", "100", false)},
+		if err := Table(d, "role_permissions", []db.Field{Ref("role_id", false), Str("permission", "100", false)},
 			[]string{"role_id", "permission"}); err != nil {
 			return err
 		}
@@ -106,35 +113,30 @@ var Migrations = []db.Migration{
 				return err
 			}
 		}
-		return grant(d, "admin", "users.view", "users.assign_role", "roles.view", "roles.create", "roles.edit", "roles.delete", "settings.manage")
-	}},
-	{Version: 20261003000000, Up: func(d *db.DB) error {
-		return table(d, "crud_modules", []db.Field{id(), str("slug", "30", false), str("table_name", "60", false), str("title", "60", false),
-			{Name: "icon", Type: "VARCHAR", Constraint: "64", Default: "bi-table"}, {Name: "definition", Type: "TEXT"},
-			date("created_at"), date("updated_at")}, []string{"id"}, unique("crud_modules_unique", "slug"))
+		return Grant(d, "admin", "users.view", "users.assign_role", "roles.view", "roles.create", "roles.edit", "roles.delete", "settings.manage")
 	}},
 	{Version: 20261004000000, Up: func(d *db.DB) error {
-		if err := table(d, "login_locks", []db.Field{id(), str("type", "10", false), str("subject", "64", false), num("fails", false), num("strikes", false),
-			date("locked_until"), date("last_fail_at"), date("created_at"), date("updated_at")},
-			[]string{"id"}, unique("login_locks_unique", "type", "subject")); err != nil {
+		if err := Table(d, "login_locks", []db.Field{ID(), Str("type", "10", false), Str("subject", "64", false), num("fails", false), num("strikes", false),
+			Date("locked_until"), Date("last_fail_at"), Date("created_at"), Date("updated_at")},
+			[]string{"id"}, Unique("login_locks_unique", "type", "subject")); err != nil {
 			return err
 		}
-		if err := table(d, "audit_logs", []db.Field{id(), date("created_at"), ref("actor_id", true), str("actor_name", "100", true), str("actor_email", "190", true),
-			str("ip", "45", true), str("action", "40", false), str("entity", "60", false), str("entity_id", "64", true),
-			str("label", "190", true), long("changes")}, []string{"id"},
-			key("audit_logs_created", "created_at"), key("audit_logs_entity", "entity", "action")); err != nil {
+		if err := Table(d, "audit_logs", []db.Field{ID(), Date("created_at"), Ref("actor_id", true), Str("actor_name", "100", true), Str("actor_email", "190", true),
+			Str("ip", "45", true), Str("action", "40", false), Str("entity", "60", false), Str("entity_id", "64", true),
+			Str("label", "190", true), Long("changes")}, []string{"id"},
+			Key("audit_logs_created", "created_at"), Key("audit_logs_entity", "entity", "action")); err != nil {
 			return err
 		}
-		return grant(d, "admin", "security.view", "security.unblock", "audit.view")
+		return Grant(d, "admin", "security.view", "security.unblock", "audit.view")
 	}},
 	{Version: 20261005000000, Up: func(d *db.DB) error { // dipakai PHP bila SESSION_DRIVER=database
-		return table(d, "ci_sessions", []db.Field{str("id", "128", false), str("ip_address", "45", false),
+		return Table(d, "ci_sessions", []db.Field{Str("id", "128", false), Str("ip_address", "45", false),
 			{Name: "timestamp", Type: "INT", Constraint: "10", Unsigned: true, Default: 0}, {Name: "data", Type: "BLOB"}},
-			[]string{"id"}, key("ci_sessions_timestamp", "timestamp"))
+			[]string{"id"}, Key("ci_sessions_timestamp", "timestamp"))
 	}},
 	{Version: 20261008000000, Up: func(d *db.DB) error {
 		if !d.FieldExists("email_verified_at", "users") {
-			if err := d.AddColumn("users", date("email_verified_at")); err != nil {
+			if err := d.AddColumn("users", Date("email_verified_at")); err != nil {
 				return err
 			}
 			if _, err := d.Exec("UPDATE users SET email_verified_at = COALESCE(created_at, ?) WHERE email_verified_at IS NULL", helpers.Now()); err != nil {
@@ -142,36 +144,20 @@ var Migrations = []db.Migration{
 			}
 		}
 		if !d.FieldExists("google_sub", "users") {
-			if err := d.AddColumn("users", str("google_sub", "64", true)); err != nil {
+			if err := d.AddColumn("users", Str("google_sub", "64", true)); err != nil {
 				return err
 			}
 			if err := d.CreateIndex("users_google_sub_unique", "users", true, "google_sub"); err != nil {
 				return err
 			}
 		}
-		return table(d, "user_tokens", []db.Field{id(), ref("user_id", false), str("type", "20", false),
-			{Name: "token_hash", Type: "CHAR", Constraint: "64"}, {Name: "expires_at", Type: "DATETIME"}, date("used_at"), {Name: "created_at", Type: "DATETIME"}},
-			[]string{"id"}, unique("user_tokens_hash_unique", "token_hash"), key("user_tokens_user_type", "user_id", "type"), key("user_tokens_expires", "expires_at"))
+		return Table(d, "user_tokens", []db.Field{ID(), Ref("user_id", false), Str("type", "20", false),
+			{Name: "token_hash", Type: "CHAR", Constraint: "64"}, {Name: "expires_at", Type: "DATETIME"}, Date("used_at"), {Name: "created_at", Type: "DATETIME"}},
+			[]string{"id"}, Unique("user_tokens_hash_unique", "token_hash"), Key("user_tokens_user_type", "user_id", "type"), Key("user_tokens_expires", "expires_at"))
 	}},
-	{Version: 20261009000000, Up: func(d *db.DB) error {
-		return table(d, "menus", []db.Field{id(), ref("parent_id", true), {Name: "type", Type: "VARCHAR", Constraint: "20", Default: "link"},
-			str("label", "120", false), str("icon", "60", true), str("url", "255", true), str("permission", "100", true),
-			flag("super_admin", 0), {Name: "position", Type: "INT", Unsigned: true, Default: 0}, flag("is_active", 1), date("created_at"), date("updated_at")},
-			[]string{"id"}, key("menus_parent_id", "parent_id"), key("menus_position", "position"))
+	{Version: 20261011000000, Up: func(d *db.DB) error { // izin menus/pages kini diberikan migrasi modulnya masing-masing
+		return nil
 	}},
-	{Version: 20261010000000, Up: func(d *db.DB) error {
-		return table(d, "pages", []db.Field{id(), str("slug", "150", false), str("title", "190", false),
-			{Name: "status", Type: "VARCHAR", Constraint: "20", Default: "draft"}, long("sections"), str("meta_description", "300", true),
-			date("created_at"), date("updated_at")}, []string{"id"}, unique("pages_slug", "slug"))
-	}},
-	{Version: 20261011000000, Up: func(d *db.DB) error {
-		return grant(d, "admin", "menus.view", "menus.create", "menus.edit", "menus.delete", "pages.view", "pages.create", "pages.edit", "pages.delete")
-	}},
-}
-
-// Migrate = "php index.php console migrate".
-func Migrate(d *db.DB) error {
-	return d.Migrate(append([]db.Migration(nil), Migrations...))
 }
 
 // CreateUser dipakai oleh console untuk membuat pengguna pertama.

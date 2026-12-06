@@ -1,0 +1,144 @@
+package <% .Pkg %>
+
+import (
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"<% .Mod %>/application"
+	db "<% .Mod %>/system/database"
+	"<% .Mod %>/system/helpers"
+)
+
+// Table = tabel data modul ini.
+const Table = "<% .Table %>"
+
+// <% .Type %> = satu baris tabel <% .Table %>.
+type <% .Type %> struct {
+	ID int64
+<%- range .Fields %>
+	<% .Go %> <% .GoType %> // <% .Label %>
+<%- end %>
+	CreatedAt, UpdatedAt string
+}
+
+// Columns ditulis satu per satu (bukan SELECT *) agar tetap benar setelah kolom ditambah.
+var Columns = []string{"id"<% range .Fields %>, <% q .Name %><% end %>, "created_at", "updated_at"}
+
+func scan(r db.Row) <% .Type %> {
+	b := <% .Type %>{ID: r.Int("id"), CreatedAt: r.String("created_at"), UpdatedAt: r.String("updated_at")}
+<%- range .Fields %>
+<%- if eq .Type "multiselect" %>
+	_ = json.Unmarshal([]byte(r.String(<% q .Name %>)), &b.<% .Go %>)
+<%- else if eq .Type "number" %>
+	<%- if .Integer %><% if .Required %>
+	b.<% .Go %> = r.Int(<% q .Name %>)
+	<%- else %>
+	b.<% .Go %> = r.IntPtr(<% q .Name %>)
+	<%- end %><% else %><% if .Required %>
+	b.<% .Go %> = r.Float(<% q .Name %>)
+	<%- else %>
+	b.<% .Go %> = r.FloatPtr(<% q .Name %>)
+	<%- end %><% end %>
+<%- else %>
+	b.<% .Go %> = r.String(<% q .Name %>)
+<%- end %>
+<%- end %>
+	return b
+}
+
+// Find mengembalikan nil bila barisnya tidak ada.
+func Find(d *db.DB, id any) (*<% .Type %>, error) {
+	r, err := d.From(Table).Select(Columns...).Where("id", id).Row()
+	if err != nil || r == nil {
+		return nil, err
+	}
+	b := scan(r)
+	return &b, nil
+}
+
+// Create menyimpan baris baru dan mengembalikan id-nya.
+func Create(d *db.DB, v db.Row) (int64, error) {
+	v["created_at"], v["updated_at"] = helpers.Now(), helpers.Now()
+	return d.New().InsertReturning(Table, v, "id")
+}
+
+// Update mengubah kolom yang ada di v.
+func Update(d *db.DB, id any, v db.Row) error {
+	v["updated_at"] = helpers.Now()
+	_, err := d.Where("id", id).Update(Table, v)
+	return err
+}
+
+// Delete menghapus satu baris.
+func Delete(d *db.DB, id any) error {
+	_, err := d.Where("id", id).Delete(Table)
+	return err
+}
+
+// Values = nilai kolom sebagai teks, untuk mengisi form.
+func (b <% .Type %>) Values() map[string]string {
+	return map[string]string{
+<%- range .Fields %>
+<%- if eq .Type "password" %>
+<%- else if eq .Type "multiselect" %>
+<%- else if .IsFile %>
+<%- else if eq .Type "number" %>
+	<%- if .Ptr %>
+		<% q .Name %>: <% if .Integer %>ptrInt(b.<% .Go %>)<% else %>ptrFloat(b.<% .Go %>)<% end %>,
+	<%- else %>
+		<% q .Name %>: <% if .Integer %>strconv.FormatInt(b.<% .Go %>, 10)<% else %>strconv.FormatFloat(b.<% .Go %>, 'f', -1, 64)<% end %>,
+	<%- end %>
+<%- else if eq .Type "date" %>
+		<% q .Name %>: b.<% .Go %>[:min(len(b.<% .Go %>), 10)],
+<%- else %>
+		<% q .Name %>: b.<% .Go %>,
+<%- end %>
+<%- end %>
+	}
+}
+
+// Audit = nilai untuk catatan audit; kolom password tidak pernah dicatat.
+func (b <% .Type %>) Audit() map[string]any {
+	return map[string]any{
+<%- range .Fields %>
+<%- if eq .Type "password" %>
+		<% q .Name %>: hidden(b.<% .Go %>),
+<%- else if eq .Type "multiselect" %>
+		<% q .Name %>: strings.Join(b.<% .Go %>, ", "),
+<%- else if .Ptr %>
+		<% q .Name %>: ptrAny(b.<% .Go %>),
+<%- else %>
+		<% q .Name %>: b.<% .Go %>,
+<%- end %>
+<%- end %>
+	}
+}
+
+func hidden(s string) string {
+	if s == "" {
+		return ""
+	}
+	return application.Hidden
+}
+
+func ptrInt(p *int64) string {
+	if p == nil {
+		return ""
+	}
+	return strconv.FormatInt(*p, 10)
+}
+
+func ptrFloat(p *float64) string {
+	if p == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*p, 'f', -1, 64)
+}
+
+func ptrAny[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}

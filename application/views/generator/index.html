@@ -1,7 +1,0 @@
-{{define "content"}}<p><a class="btn btn-primary" href="{{site_url "admin/generator/create"}}"><i class="bi bi-plus-lg me-1"></i>Modul baru</a></p>
-<div class="row g-3">{{range .Modules}}<div class="col-12 col-lg-6"><div class="card h-100"><div class="card-body">
-<h2 class="h5"><i class="bi {{.Icon}} me-1"></i>{{.Title}}</h2><p class="small text-body-secondary mb-2">{{.Slug}} · tabel {{.Table}} · {{len .Fields}} kolom</p>
-{{with .Unsupported}}<div class="alert alert-warning small py-2">Hanya baca: {{.}}.</div>{{end}}
-<div class="d-flex flex-wrap gap-2 mb-2"><a class="btn btn-sm btn-outline-primary" href="{{site_url (printf "admin/c/%s" .Slug)}}">Buka data</a>{{if not .Unsupported}}<a class="btn btn-sm btn-outline-secondary" href="{{site_url (printf "admin/generator/edit/%s" .Slug)}}">Ubah modul</a>{{end}}</div>
-<form class="input-group input-group-sm" method="post" action="{{site_url (printf "admin/generator/delete/%s" .Slug)}}" data-confirm="Hapus modul {{.Title}} beserta SEMUA datanya?">{{template "csrf" $.CSRF}}<input class="form-control" name="confirm" placeholder="ketik {{.Slug}}" aria-label="Ketik key untuk hapus" required><button class="btn btn-outline-danger">Hapus modul dan data</button></form></div></div></div>
-{{else}}<div class="col-12 text-body-secondary">Belum ada modul.</div>{{end}}</div>{{end}}

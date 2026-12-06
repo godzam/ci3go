@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/godzam/ci3go/application"
+	"github.com/godzam/ci3go/application/modules/install"
 	"github.com/godzam/ci3go/system/cache"
 	"github.com/godzam/ci3go/system/core"
 	"github.com/godzam/ci3go/system/database"
@@ -34,10 +35,10 @@ func TestInstallWithoutDatabase(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	a.ViewPath, a.AssetPath = abs(t, "views"), abs(t, "../assets")
-	old := application.EnvFile
-	application.EnvFile = filepath.Join(dir, ".env")
-	t.Cleanup(func() { application.EnvFile = old })
-	must(t, os.WriteFile(application.EnvFile, []byte("# komentar\nBASE_URL=x\nDB_DSN=lama\n"), 0o600))
+	old := install.EnvFile
+	install.EnvFile = filepath.Join(dir, ".env")
+	t.Cleanup(func() { install.EnvFile = old })
+	must(t, os.WriteFile(install.EnvFile, []byte("# komentar\nBASE_URL=x\nDB_DSN=lama\n"), 0o600))
 
 	v := newBrowser(t, base)
 	v.want("GET", "/login", nil, 200, "Pasang aplikasi")
@@ -54,7 +55,7 @@ func TestInstallWithoutDatabase(t *testing.T) {
 		t.Fatal("database belum dipasang")
 	}
 	t.Cleanup(func() { must(t, a.Database().Close()) })
-	env, err := os.ReadFile(application.EnvFile)
+	env, err := os.ReadFile(install.EnvFile)
 	must(t, err)
 	if string(env) != "# komentar\nBASE_URL=x\nDB_DSN=baru.db\nDB_DRIVER=sqlite3\n" {
 		t.Fatalf(".env: %q", env)
@@ -114,9 +115,9 @@ func TestInstallCreatesDatabase(t *testing.T) {
 		t.Skip("butuh TEST_DB_SERVER=\"host:port user password\"")
 	}
 	a, base := bareApp(t)
-	old := application.EnvFile
-	application.EnvFile = filepath.Join(t.TempDir(), ".env")
-	t.Cleanup(func() { application.EnvFile = old })
+	old := install.EnvFile
+	install.EnvFile = filepath.Join(t.TempDir(), ".env")
+	t.Cleanup(func() { install.EnvFile = old })
 	h, port, _ := strings.Cut(parts[0], ":")
 	choice := map[string]string{"mysql": "mysqli", "postgre": "postgre"}[driver]
 	v := newBrowser(t, base)
@@ -127,7 +128,7 @@ func TestInstallCreatesDatabase(t *testing.T) {
 	_, err := d.Exec("DROP TABLE IF EXISTS users")
 	must(t, err)
 	must(t, d.Close())
-	env, err := os.ReadFile(application.EnvFile)
+	env, err := os.ReadFile(install.EnvFile)
 	must(t, err)
 	admin, err := database.Open(os.Getenv("TEST_DB_DRIVER"), os.Getenv("TEST_DB_DSN"))
 	must(t, err)

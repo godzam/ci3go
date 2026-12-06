@@ -1,12 +1,11 @@
 package application
 
 import (
+	"github.com/godzam/ci3go/system/core"
+	db "github.com/godzam/ci3go/system/database"
 	"net/url"
 	"slices"
 	"strconv"
-
-	"github.com/godzam/ci3go/system/core"
-	db "github.com/godzam/ci3go/system/database"
 )
 
 const perPage = 20
@@ -28,7 +27,7 @@ type List struct {
 	Export       url.Values
 }
 
-func list(c *core.Context, q *db.Query, path string, search, sortable []string, defSort, defDir string) List {
+func NewList(c *core.Context, q *db.Query, path string, search, sortable []string, defSort, defDir string) List {
 	l := List{Search: c.Get("q"), Sort: c.Get("sort"), Dir: c.Get("dir"), Base: c.SiteURL(path), SortURL: map[string]string{}}
 	if !slices.Contains(sortable, l.Sort) {
 		l.Sort, l.Dir = defSort, defDir
@@ -81,7 +80,7 @@ func list(c *core.Context, q *db.Query, path string, search, sortable []string, 
 	return l
 }
 
-func post(c *core.Context) bool {
+func MustPost(c *core.Context) bool {
 	if !c.IsPost() {
 		c.Abort(405, "Gunakan POST.")
 		return false
