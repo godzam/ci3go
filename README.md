@@ -30,7 +30,8 @@ Semua pengaturan lingkungan dijelaskan di [.env.example](.env.example).
 
     go build -o server ./cmd/server
 
-Salin `server`, `application/views/`, dan `assets/` ke server, lalu buat `.env` dengan `CI_ENV=production`,
+Salin `server` dan `assets/` ke server (view, termasuk milik tiap modul, sudah ikut di dalam binary; folder
+`application/views/` hanya perlu bila ingin menimpa tampilan), lalu buat `.env` dengan `CI_ENV=production`,
 `BASE_URL`, `DB_DRIVER`, `DB_DSN`. Di production installer mati kecuali `INSTALLER_ENABLED=true`.
 Pasang di belakang reverse proxy ber-HTTPS dan isi `TRUST_PROXY=true`.
 
@@ -43,13 +44,60 @@ Pasang di belakang reverse proxy ber-HTTPS dan isi `TRUST_PROXY=true`.
     server unblock <ip|email|all>     buka blokir login
     server mailtest email             uji email
     server health                     periksa server yang sedang jalan
+    server make:crud <key> ...        tulis modul CRUD sebagai kode Go (lihat bagian "Modul")
 
 ## Fitur starter
 
 Login, daftar, lupa password, verifikasi email, Google login, Cloudflare Turnstile, pembatas login ·
 pengguna, role dan izin · pengaturan dan tema (terang/gelap) · menu builder · page builder ·
-CRUD generator (upload gambar/file, aturan validasi, export CSV/Excel/PDF) · audit log ·
+CRUD generator (modul dinamis atau kode Go lengkap dengan RBAC; upload gambar/file, aturan validasi, export CSV/Excel/PDF) · audit log ·
 installer · `/health` dan `/health/ready`.
+
+## Modul (satu package per fitur)
+
+Seperti `application/modules` di HMVC CI3, tiap fitur adalah **satu folder = satu package Go** yang berdiri sendiri:
+
+    application/modules/buku/
+      module.go        pendaftaran: rute, izin RBAC, menu, migrasi, view   (func Module() application.Module)
+      controller.go    index, form, remove, export
+      model.go         struct bertipe + Find/Create/Update/Delete
+      views/           index.html, form.html (ikut di binary lewat go:embed)
+      buku_test.go     tes CRUD dan RBAC lewat HTTP sungguhan
+
+Inti (`application/`) tidak mengimpor modul mana pun; modul hanya mengisi `application.Module`.
+Menambah modul: salin foldernya ke `application/modules/` dan tambahkan `buku.Module()` di `modules/modules.go`
+(modul hasil generator ditambahkan otomatis lewat `modules/generated.go`). Menghapus: hapus barisnya dan foldernya.
+Memperbaiki satu fitur berarti membuka satu folder; menyalinnya ke aplikasi lain ikut membawa izin, menu, dan migrasinya.
+
+Bawaan: `auth`, `users`, `roles`, `settings`, `menus`, `pages`, `security`, `audit`, `crud` (CRUD dinamis),
+`generator`, `dashboard`, `install`, `health`, `welcome`, `example`.
+
+Nama view diawali nama modul (`c.View("buku/index", ...)`). Untuk mengubah tampilan tanpa menyentuh modul,
+taruh file di `application/views/<modul>/<nama>.html` (folder di disk menang atas view bawaan modul).
+
+### CRUD generator: menulis kode Go lengkap
+
+Generator web (`/admin/generator`) membuat modul **dinamis** (definisi JSON di database, rute `admin/c/<key>`),
+cocok untuk data sederhana tanpa compile ulang. Bila butuh kode yang bisa diubah, jadikan **modul Go**:
+
+    server make:crud buku --title=Buku --fields="judul:text*!,penulis:text,kategori:select*=fiksi:Fiksi|nonfiksi:Non Fiksi,harga:number*,terbit:date,sampul:image"
+    server make:crud buku --spec=buku.json        # definisi JSON sama dengan generator web/PHP
+    server make:crud buku --from-db --release     # ubah modul dinamis yang sudah ada jadi kode
+
+atau klik **Tulis kode Go** di halaman generator (hanya super admin, hanya di mesin pengembang, tidak di production).
+Hasilnya folder modul di atas, dengan:
+
+- **RBAC**: izin `buku.view/create/edit/delete/export` muncul di halaman Role, dicek `application.Require(...)`
+  di tiap rute, tombol dan menu disembunyikan bila tidak berizin, admin otomatis mendapat semua izin lewat migrasi.
+- **Controller**: validasi aturan CI3 (`required|min_length[3]|is_unique`, `phone_id`, dst.), upload gambar/file
+  (dikompres dan dicek isinya), pilihan dari tabel lain, export CSV/Excel/PDF, audit log tiap tambah/ubah/hapus.
+- **Model**: struct bertipe per kolom, bukan `map`. **View**: Bootstrap 5, CSRF, pencarian, urut, halaman.
+- **Tes**: `buku_test.go` menjalankan alur CRUD, validasi, unik, export, dan pembatasan izin.
+
+Setelah ditulis: `go build ./... && go test ./application/modules/buku/`, lalu `server migrate`. Jika berasal dari
+modul dinamis, tombol **Lepas definisi dinamis** (atau `--release`) menghapus definisinya agar tidak dobel; tabel dan
+data tetap. Folder hasil generator bertanda `// ci3go:generated` di baris pertama `module.go`; boleh diedit tangan,
+dan `make:crud ... --force` menimpanya lagi.
 
 ## Padanan CI3
 

@@ -1,0 +1,570 @@
+package <% .Pkg %>
+
+import (
+	"encoding/json"
+	"mime/multipart"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"<% .Mod %>/application"
+	"<% .Mod %>/system/core"
+	db "<% .Mod %>/system/database"
+	"<% .Mod %>/system/helpers"
+	"<% .Mod %>/system/libraries"
+)
+
+const (
+	slug  = "<% .Slug %>"
+	title = <% q .Title %>
+	base  = "admin/<% .Slug %>"
+)
+
+type option struct{ Value, Label string }
+
+func hasOption(opts []option, v string) bool {
+	return slices.ContainsFunc(opts, func(o option) bool { return o.Value == v })
+}
+
+func labelOf(opts []option, v string) string {
+	for _, o := range opts {
+		if o.Value == v {
+			return o.Label
+		}
+	}
+	return v
+}
+<% range .Fields %><% if .HasChoices %>
+<%- if .TableOpt %>
+// choices<% .Go %> = pilihan <% .Label %> dari tabel <% .TableOpt.Table %> (maksimal 1000 baris).
+func choices<% .Go %>(c *core.Context) []option {
+	rows, err := c.DB.From(<% q .TableOpt.Table %>).Select(<% q .TableOpt.ValueColumn %>+" AS v", <% q .TableOpt.LabelColumn %>+" AS l").OrderBy(<% q .TableOpt.LabelColumn %>).Limit(1000).Get()
+	c.Check(err)
+	out := make([]option, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, option{r.String("v"), r.String("l")})
+	}
+	return out
+}
+<%- else %>
+// choices<% .Go %> = pilihan <% .Label %>.
+func choices<% .Go %>(*core.Context) []option {
+	return []option{
+<%- range .Opts %>
+		{<% q .Value %>, <% q .Label %>},
+<%- end %>
+	}
+}
+<%- end %>
+<% end %><% end %>
+<%- range .Fields %><% if .IsFile %>
+// <% .Name %>Files = pengaturan unggahan <% .Label %>.
+func <% .Name %>Files(c *core.Context) libraries.Uploader {
+	return libraries.Uploader{Root: c.App.UploadPath, Dir: slug, Label: <% q .Label %>, MaxKB: <% (upload .).MaxKB %>, Types: <% goStrings (upload .).Types %>,
+		Image: <% eq .Type "image" %>, MaxWidth: <% (upload .).MaxWidth %>, Quality: <% (upload .).Quality %>}
+}
+<% end %><% end %>
+// anyFiles dipakai hanya untuk menghapus: Remove memeriksa awalan folder modul.
+func anyFiles(c *core.Context) libraries.Uploader {
+	return libraries.Uploader{Root: c.App.UploadPath, Dir: slug}
+}
+
+type cell struct{ Text, Link, Image string }
+
+type line struct {
+	ID    int64
+	Cells []cell
+}
+
+func cells(c *core.Context, b <% .Type %>, names map[string]map[string]string) []cell {
+	_ = names
+	return []cell{
+<%- range .List %>
+<%- if eq .Type "multiselect" %>
+		{Text: strings.Join(labelsOf(names[<% q .Name %>], b.<% .Go %>), ", ")},
+<%- else if or (eq .Type "select") (eq .Type "radio") %>
+		{Text: labelFor(names[<% q .Name %>], b.<% .Go %>)},
+<%- else if eq .Type "image" %>
+		{Text: b.<% .Go %>, Link: fileURL(c, b.<% .Go %>), Image: fileURL(c, b.<% .Go %>)},
+<%- else if eq .Type "file" %>
+		{Text: b.<% .Go %>, Link: fileURL(c, b.<% .Go %>)},
+<%- else if eq .Type "number" %>
+		{Text: <% if .Ptr %><% if .Integer %>ptrInt(b.<% .Go %>)<% else %>ptrFloat(b.<% .Go %>)<% end %><% else %><% if .Integer %>strconv.FormatInt(b.<% .Go %>, 10)<% else %>strconv.FormatFloat(b.<% .Go %>, 'f', -1, 64)<% end %><% end %>},
+<%- else if eq .Type "date" %>
+		{Text: b.<% .Go %>[:min(len(b.<% .Go %>), 10)]},
+<%- else %>
+		{Text: b.<% .Go %>},
+<%- end %>
+<%- end %>
+	}
+}
+
+func fileURL(c *core.Context, rel string) string {
+	if rel == "" {
+		return ""
+	}
+	return c.SiteURL("uploads/" + rel)
+}
+
+func labelFor(m map[string]string, v string) string {
+	if l, ok := m[v]; ok {
+		return l
+	}
+	return v
+}
+
+func labelsOf(m map[string]string, values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		out = append(out, labelFor(m, v))
+	}
+	return out
+}
+
+// labels memetakan nilai pilihan ke labelnya untuk kolom daftar.
+func labels(c *core.Context) map[string]map[string]string {
+	out := map[string]map[string]string{}
+<%- range .Fields %><% if .HasChoices %>
+	out[<% q .Name %>] = map[string]string{}
+	for _, o := range choices<% .Go %>(c) {
+		out[<% q .Name %>][o.Value] = o.Label
+	}
+<%- end %><% end %>
+	return out
+}
+
+// index = daftar dengan pencarian, urutan kolom, dan halaman.
+func index(c *core.Context) {
+	q := c.DB.From(Table).Select("id"<% range .List %>, <% q .Name %><% end %>)
+	l := application.NewList(c, q, base, <% goStrings .Search %>, <% goStrings .Sort %>, "id", "desc")
+	names := labels(c)
+	rows := make([]line, 0, len(l.Rows))
+	for _, r := range l.Rows {
+		b := <% .Type %>{ID: r.Int("id")}
+<%- range .List %>
+<%- if eq .Type "multiselect" %>
+		_ = json.Unmarshal([]byte(r.String(<% q .Name %>)), &b.<% .Go %>)
+<%- else if eq .Type "number" %>
+	<%- if .Integer %><% if .Required %>
+		b.<% .Go %> = r.Int(<% q .Name %>)
+	<%- else %>
+		b.<% .Go %> = r.IntPtr(<% q .Name %>)
+	<%- end %><% else %><% if .Required %>
+		b.<% .Go %> = r.Float(<% q .Name %>)
+	<%- else %>
+		b.<% .Go %> = r.FloatPtr(<% q .Name %>)
+	<%- end %><% end %>
+<%- else %>
+		b.<% .Go %> = r.String(<% q .Name %>)
+<%- end %>
+<%- end %>
+		rows = append(rows, line{ID: b.ID, Cells: cells(c, b, names)})
+	}
+	exports := []string(nil)
+<%- if .Exports %>
+	if application.Can(c, "<% .Slug %>.export") {
+		exports = <% goStrings .Exports %>
+	}
+<%- end %>
+	c.View("<% .Slug %>/index", map[string]any{"Title": title, "L": l, "Rows": rows, "Exports": exports, "ExportQuery": exportQuery(l.Search),
+		"Create": application.Can(c, "<% .Slug %>.create"), "Edit": application.Can(c, "<% .Slug %>.edit"), "Delete": application.Can(c, "<% .Slug %>.delete")})
+}
+
+func exportQuery(search string) string {
+	if search == "" {
+		return ""
+	}
+	return "?search=" + strings.NewReplacer("%", "%25", "&", "%26", "#", "%23", "+", "%2B", " ", "+").Replace(search)
+}
+<% if or .Create .Edit %>
+// form = tambah (tanpa id) atau ubah (dengan id).
+func form(c *core.Context) {
+	editing := c.Arg(0) != ""
+	var cur <% .Type %>
+	if editing {
+		found, err := Find(c.DB, c.Arg(0))
+		c.Check(err)
+		if found == nil {
+			c.Abort(404, "Data tidak ditemukan.")
+			return
+		}
+		cur = *found
+	}
+	var errs []string
+	if c.IsPost() {
+		if errs = save(c, &cur, editing); len(errs) == 0 {
+			c.Session.SetFlashdata("success", "Data disimpan.")
+			c.Redirect(base)
+			return
+		}
+		c.Status(422)
+	}
+	values := cur.Values()
+	if c.IsPost() {
+		for k := range values {
+			values[k] = c.Post(k)
+		}
+	}
+	selected := map[string]map[string]bool{}
+<%- range .Fields %><% if eq .Type "multiselect" %>
+	selected[<% q .Name %>] = map[string]bool{}
+	for _, v := range cur.<% .Go %> {
+		selected[<% q .Name %>][v] = true
+	}
+	if c.IsPost() {
+		clear(selected[<% q .Name %>])
+		for _, v := range c.PostAll(<% q .Name %>) {
+			selected[<% q .Name %>][v] = true
+		}
+	}
+<%- end %><% end %>
+	files := map[string]string{}
+<%- range .Fields %><% if .IsFile %>
+	files[<% q .Name %>] = cur.<% .Go %>
+<%- end %><% end %>
+	heading := "Tambah " + title
+	if editing {
+		heading = "Ubah " + title
+	}
+	c.View("<% .Slug %>/form", map[string]any{"Title": heading, "Editing": editing, "Errors": errs, "V": values, "Sel": selected, "Files": files,
+		"FileURL": func(rel string) string { return fileURL(c, rel) },
+		"Choices": map[string][]option{
+<%- range .Fields %><% if .HasChoices %>
+			<% q .Name %>: choices<% .Go %>(c),
+<%- end %><% end %>
+		}})
+}
+<% end %>
+<%- if or .Create .Edit %>
+func uploaded(c *core.Context, name string) *multipart.FileHeader {
+	if c.R.MultipartForm == nil {
+		return nil
+	}
+	if h := c.R.MultipartForm.File[name]; len(h) > 0 && h[0].Filename != "" {
+		return h[0]
+	}
+	return nil
+}
+
+func validDate(val, _ string) string {
+	if val == "" {
+		return ""
+	}
+	if _, err := time.Parse("2006-01-02", val); err != nil {
+		return "bukan tanggal yang valid."
+	}
+	return ""
+}
+
+// taken memeriksa nilai unik; id diabaikan saat mengubah baris itu sendiri.
+func taken(c *core.Context, column string, value any, id int64) bool {
+	q := c.DB.Where(column, value)
+	if id != 0 {
+		q.Where("id !=", id)
+	}
+	n, err := q.CountAllResults(Table)
+	c.Check(err)
+	return n > 0
+}
+<%- range .Callbacks %>
+<%- if eq . "phone_id" %>
+
+var phoneSep = regexp.MustCompile(`[\s\-().]`)
+var phoneID = regexp.MustCompile(`^(\+62|62|0)8[1-9][0-9]{6,10}$`)
+
+func checkPhoneID(val, _ string) string {
+	if val == "" || phoneID.MatchString(phoneSep.ReplaceAllString(val, "")) {
+		return ""
+	}
+	return "harus nomor HP Indonesia, mis. 0812-3456-7890."
+}
+<%- else if eq . "starts_with" %>
+
+func checkStartsWith(val, param string) string {
+	if val == "" || strings.HasPrefix(val, param) {
+		return ""
+	}
+	return "harus diawali " + param + "."
+}
+<%- else if eq . "not_in_past" %>
+
+func checkNotInPast(val, _ string) string {
+	if today := time.Now().Format("2006-01-02"); val != "" && val < today {
+		return "tidak boleh sebelum hari ini (" + today + ")."
+	}
+	return ""
+}
+<%- else %>
+
+// TODO: aturan "<% . %>" terdaftar di aplikasi Anda (crud.RegisterRule) tetapi tidak ikut
+// tergenerate. Isi pemeriksaannya; kembalikan pesan kesalahan, atau "" bila lolos.
+func check_<% . %>(val, param string) string {
+	return ""
+}
+<%- end %>
+<%- end %>
+
+// save memvalidasi kiriman form lalu menyimpannya. Hasil kosong = tersimpan.
+// Urutan: validasi semua kolom, simpan file, tulis baris, hapus file lama.
+func save(c *core.Context, cur *<% .Type %>, editing bool) []string {
+	var errs []string
+	v := libraries.NewValidation(c.DB, c.Post)
+	v.SetCallback("valid_date", validDate)
+<%- range .Callbacks %>
+<%- if eq . "phone_id" %>
+	v.SetCallback("phone_id", checkPhoneID)
+<%- else if eq . "starts_with" %>
+	v.SetCallback("starts_with", checkStartsWith)
+<%- else if eq . "not_in_past" %>
+	v.SetCallback("not_in_past", checkNotInPast)
+<%- else %>
+	v.SetCallback("<% . %>", check_<% . %>)
+<%- end %>
+<%- end %>
+<%- range .Fields %><% if or (eq .Type "select") (eq .Type "radio") %>
+	v.SetCallback("choice_<% .Name %>", func(val, _ string) string {
+		if val == "" || hasOption(choices<% .Go %>(c), val) {
+			return ""
+		}
+		return "bukan pilihan yang valid."
+	})
+<%- end %><% end %>
+<%- range .Fields %><% if .Validate %>
+	v.SetRules(<% q .Name %>, <% q .Label %>, <% q .Validate %>)
+<%- end %><% end %>
+<%- range .Fields %><% if eq .Type "password" %>
+	{
+		rules := "min_length[<% .MinLength %>]|max_length[72]"
+<%- if .Required %>
+		if !editing {
+			rules = "required|" + rules
+		}
+<%- end %>
+		v.SetRules(<% q .Name %>, <% q .Label %>, rules)
+	}
+<%- end %><% end %>
+	ok, err := v.Run()
+	c.Check(err)
+	if !ok {
+<%- range .Fields %><% if or .Validate (eq .Type "password") %>
+		if e, bad := v.Errors[<% q .Name %>]; bad {
+			errs = append(errs, e)
+		}
+<%- end %><% end %>
+	}
+	data := db.Row{}
+<%- range .Fields %>
+<%- if eq .Type "password" %>
+	if val := v.Values[<% q .Name %>]; val != "" && v.Errors[<% q .Name %>] == "" {
+		hash, err := helpers.PasswordHash(val)
+		c.Check(err)
+		data[<% q .Name %>] = hash
+	}
+<%- else if eq .Type "multiselect" %>
+	{
+		var picked []string
+		known := choices<% .Go %>(c)
+		for _, x := range c.PostAll(<% q .Name %>) {
+			if x == "" || slices.Contains(picked, x) {
+				continue
+			}
+			if !hasOption(known, x) {
+				errs = append(errs, <% q (printf "%s berisi pilihan yang tidak valid." .Label) %>)
+				picked = nil
+				break
+			}
+			picked = append(picked, x)
+		}
+<%- if .Required %>
+		if len(picked) == 0 {
+			errs = append(errs, <% q (printf "%s wajib diisi." .Label) %>)
+		}
+<%- end %>
+		if len(picked) > 0 {
+			b, err := json.Marshal(picked)
+			c.Check(err)
+			data[<% q .Name %>] = string(b)
+		} else {
+			data[<% q .Name %>] = nil
+		}
+	}
+<%- else if .IsFile %>
+<%- else if eq .Type "number" %>
+	if val := v.Values[<% q .Name %>]; val != "" && v.Errors[<% q .Name %>] == "" {
+<%- if .Integer %>
+		n, _ := strconv.ParseInt(val, 10, 64)
+<%- else %>
+		n, _ := strconv.ParseFloat(val, 64)
+<%- end %>
+		data[<% q .Name %>] = n
+	} else if v.Errors[<% q .Name %>] == "" {
+		data[<% q .Name %>] = nil
+	}
+<%- else %>
+	if v.Errors[<% q .Name %>] == "" {
+		data[<% q .Name %>] = application.Nullable(v.Values[<% q .Name %>])
+	}
+<%- end %>
+<%- end %>
+<%- range .Fields %><% if .Unique %>
+	if val := v.Values[<% q .Name %>]; val != "" && v.Errors[<% q .Name %>] == "" && taken(c, <% q .Name %>, val, cur.ID) {
+		errs = append(errs, <% q (printf "%s sudah dipakai." .Label) %>)
+	}
+<%- end %><% end %>
+	pending := map[string]*multipart.FileHeader{}
+	var obsolete []string
+<%- range .Fields %><% if .IsFile %>
+	{
+		old, h := cur.<% .Go %>, uploaded(c, <% q .Name %>)
+		remove := c.Post(<% q .Name %>+"__remove") != ""
+		switch {
+		case h != nil:
+			pending[<% q .Name %>] = h
+			if old != "" {
+				obsolete = append(obsolete, old)
+			}
+<%- if .Required %>
+		case old == "" || remove:
+			errs = append(errs, <% q (printf "%s wajib diunggah." .Label) %>)
+<%- end %>
+		case remove && old != "":
+			data[<% q .Name %>] = nil
+			obsolete = append(obsolete, old)
+		}
+	}
+<%- end %><% end %>
+	if len(errs) > 0 {
+		return errs
+	}
+	var stored []string
+	saved := false
+	defer func() { // file baru dibuang bila penyimpanan gagal
+		if !saved {
+			for _, rel := range stored {
+				_ = anyFiles(c).Remove(rel)
+			}
+		}
+	}()
+<%- range .Fields %><% if .IsFile %>
+	if h := pending[<% q .Name %>]; h != nil {
+		rel, err := <% .Name %>Files(c).Store(h)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		stored = append(stored, rel)
+		data[<% q .Name %>] = rel
+	}
+<%- end %><% end %>
+	if !editing {
+		id, err := Create(c.DB, data)
+		c.Check(err)
+		saved = true
+		application.LogCreate(c, slug, strconv.FormatInt(id, 10), title, auditOf(data))
+		return nil
+	}
+	before := cur.Audit()
+	after := auditOf(data)
+	for k := range before {
+		if _, changed := after[k]; !changed {
+			delete(before, k)
+		}
+	}
+	c.Check(Update(c.DB, cur.ID, data))
+	saved = true
+	for _, rel := range obsolete {
+		if err := anyFiles(c).Remove(rel); err != nil {
+			c.Session.SetFlashdata("error", "Sebagian file lama gagal dihapus.")
+		}
+	}
+	application.LogUpdate(c, slug, strconv.FormatInt(cur.ID, 10), title, before, after)
+	return nil
+}
+
+// auditOf menyalin nilai tersimpan untuk audit, tanpa mencatat password.
+func auditOf(data db.Row) map[string]any {
+	out := map[string]any{}
+	for k, v := range data {
+		if v == nil {
+			out[k] = ""
+			continue
+		}
+		out[k] = db.Row{"v": v}.String("v")
+	}
+<%- range .Fields %><% if eq .Type "password" %>
+	if _, ok := out[<% q .Name %>]; ok {
+		out[<% q .Name %>] = application.Hidden
+	}
+<%- end %><% end %>
+	return out
+}
+
+<% end %>
+<%- if .Delete %>
+// remove menghapus satu baris beserta file unggahannya.
+func remove(c *core.Context) {
+	if !application.MustPost(c) {
+		return
+	}
+	found, err := Find(c.DB, c.Arg(0))
+	c.Check(err)
+	if found == nil {
+		c.Abort(404, "Data tidak ditemukan.")
+		return
+	}
+	c.Check(Delete(c.DB, found.ID))
+	application.LogDelete(c, slug, strconv.FormatInt(found.ID, 10), title, found.Audit())
+<%- range .Fields %><% if .IsFile %>
+	_ = anyFiles(c).Remove(found.<% .Go %>)
+<%- end %><% end %>
+	c.Session.SetFlashdata("success", "Data dihapus.")
+	c.Redirect(base)
+}
+<% end %>
+<%- if .Exports %>
+// export = unduh data (hasil pencarian yang sedang dipakai) sebagai CSV, XLSX, atau PDF.
+func export(c *core.Context) {
+	format := c.Arg(0)
+	if format == "" {
+		format = <% q (index .Exports 0) %>
+	}
+	search := strings.TrimSpace(c.Get("search"))
+	query := func() *db.Query {
+		q := c.DB.From(Table).Select(Columns...)
+<%- if .Search %>
+		if search != "" {
+			q.GroupStart()
+			for i, col := range <% goStrings .Search %> {
+				if i == 0 {
+					q.Like(col, search)
+				} else {
+					q.OrLike(col, search)
+				}
+			}
+			q.GroupEnd()
+		}
+<%- end %>
+		return q
+	}
+	names := labels(c)
+	_ = names
+	application.Export(c, format, application.ExportSpec{
+		Slug: slug, Title: title, Search: search, Formats: <% goStrings .Exports %>, Back: base,
+		Heads:  []string{"ID"<% range .Fields %><% if ne .Type "password" %>, <% q .Label %><% end %><% end %>, "Dibuat"},
+		Widths: []int{8<% range .Fields %><% if ne .Type "password" %>, <% .Width %><% end %><% end %>, 19},
+		Total:  func() (int64, error) { return query().CountAllResults() },
+		Each: application.ExportRows(query, func(r db.Row) []any {
+			b := scan(r)
+			return []any{b.ID<% range .Fields %><% if ne .Type "password" %>, <% template "exportcell" . %><% end %><% end %>, b.CreatedAt}
+		}),
+	})
+}
+<%- end %>
+<%- define "exportcell" -%>
+<%- if eq .Type "multiselect" %>strings.Join(labelsOf(names[<% q .Name %>], b.<% .Go %>), ", ")
+<%- else if or (eq .Type "select") (eq .Type "radio") %>labelFor(names[<% q .Name %>], b.<% .Go %>)
+<%- else if eq .Type "number" %><% if .Ptr %>ptrAny(b.<% .Go %>)<% else %>b.<% .Go %><% end %>
+<%- else %>b.<% .Go %>
+<%- end %>
+<%- end %>

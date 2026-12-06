@@ -268,7 +268,9 @@ func cloneModule(m crud.CrudModule) crud.CrudModule {
 }
 
 func generator(c *core.Context) {
-	c.View("generator/index", map[string]any{"Title": "CRUD generator", "Modules": crud.Modules(c)})
+	mods := crud.Modules(c)
+	c.View("generator/index", map[string]any{"Title": "CRUD generator", "Modules": mods, "CanCode": canWriteCode(c),
+		"Written": writtenCode(mods), "CodeDir": CodeDir})
 }
 
 func generatorCreate(c *core.Context) { builder(c, nil) }

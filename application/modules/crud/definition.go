@@ -327,6 +327,23 @@ func checkUploadSpec(f *CrudField) []string {
 
 // checkModule merapikan definisi dan mengembalikan daftar kesalahan.
 // old != nil berarti mengubah modul yang sudah ada.
+// CheckSpec memeriksa definisi yang akan dijadikan kode Go: aturannya sama dengan
+// modul baru, tetapi tabelnya boleh sudah ada (mis. dari modul dinamis yang dilepas).
+func CheckSpec(d *db.DB, m *CrudModule) []string {
+	var errs []string
+	if m.Table == "" {
+		m.Table = m.Slug
+	}
+	if !slugRule.MatchString(m.Slug) || slices.Contains(reservedSlugs, m.Slug) || slices.Contains(application.BuiltinPermissions(), m.Slug+".view") {
+		errs = append(errs, "Key modul tidak valid atau bentrok dengan modul bawaan (2-30 huruf kecil, angka, _).")
+	}
+	if !tableRule.MatchString(m.Table) || slices.Contains(reservedTables, m.Table) {
+		errs = append(errs, "Nama tabel tidak valid.")
+	}
+	old := *m
+	return append(errs, CheckModule(d, m, &old)...)
+}
+
 func CheckModule(d *db.DB, m *CrudModule, old *CrudModule) []string {
 	var errs []string
 	if old == nil {
@@ -553,4 +570,24 @@ func DeleteModule(d *db.DB, m CrudModule) error {
 		_, err := tx.Where("slug", m.Slug).Delete("crud_modules")
 		return err
 	})
+}
+
+// Load membaca definisi modul dinamis dari database; nil bila tidak ada.
+func Load(d *db.DB, slug string) (*CrudModule, error) {
+	r, err := d.Where("slug", slug).Row("crud_modules")
+	if err != nil || r == nil {
+		return nil, err
+	}
+	var m CrudModule
+	if err := json.Unmarshal([]byte(r.String("definition")), &m); err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// Release melepas definisi dinamis tanpa menyentuh tabel, izin, dan datanya.
+// Dipakai setelah modul dijadikan kode Go, supaya tidak ada dua modul sama.
+func Release(d *db.DB, slug string) error {
+	_, err := d.Where("slug", slug).Delete("crud_modules")
+	return err
 }

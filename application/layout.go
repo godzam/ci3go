@@ -55,7 +55,41 @@ func menuItems(c *core.Context) []MenuItem {
 			late = append(late, m.MenuFunc(c)...)
 		}
 	}
-	return visibleMenu(c, append(items, late...))
+	return visibleMenu(c, groupSections(append(items, late...)))
+}
+
+// groupSections menggabungkan item dari beberapa modul yang memakai judul
+// bagian sama (mis. "Modul") di bawah satu judul, memakai urutan kemunculan pertama.
+func groupSections(items []MenuItem) []MenuItem {
+	type group struct {
+		head  *MenuItem
+		items []MenuItem
+	}
+	groups := []*group{{}}
+	index := map[string]*group{}
+	cur := groups[0]
+	for _, m := range items {
+		if m.Section == "" {
+			cur.items = append(cur.items, m)
+			continue
+		}
+		if g, ok := index[m.Section]; ok {
+			cur = g
+			continue
+		}
+		head := m
+		cur = &group{head: &head}
+		index[m.Section] = cur
+		groups = append(groups, cur)
+	}
+	var out []MenuItem
+	for _, g := range groups {
+		if g.head != nil {
+			out = append(out, *g.head)
+		}
+		out = append(out, g.items...)
+	}
+	return out
 }
 
 func shared(c *core.Context) map[string]any {

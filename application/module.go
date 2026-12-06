@@ -152,3 +152,8 @@ func MenuOf(c *core.Context, module string) []MenuItem {
 	}
 	return nil
 }
+
+// HasModule menyatakan apakah modul dengan nama itu ikut ter-build dan terdaftar.
+func HasModule(name string) bool {
+	return slices.ContainsFunc(Modules(), func(m Module) bool { return m.Name == name })
+}

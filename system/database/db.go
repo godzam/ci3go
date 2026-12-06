@@ -136,6 +136,30 @@ func (r Row) Int(k string) int64 {
 	return n
 }
 
+// Float membaca kolom desimal; kosong atau tidak valid menjadi 0.
+func (r Row) Float(k string) float64 {
+	n, _ := strconv.ParseFloat(r.String(k), 64)
+	return n
+}
+
+// IntPtr = Int, tetapi NULL menjadi nil.
+func (r Row) IntPtr(k string) *int64 {
+	if r[k] == nil {
+		return nil
+	}
+	n := r.Int(k)
+	return &n
+}
+
+// FloatPtr = Float, tetapi NULL menjadi nil.
+func (r Row) FloatPtr(k string) *float64 {
+	if r[k] == nil {
+		return nil
+	}
+	n := r.Float(k)
+	return &n
+}
+
 // Query = $this->db->query($sql, $binds)->result().
 func (d *DB) Query(q string, args ...any) ([]Row, error) {
 	key := d.cacheKey(q, args)

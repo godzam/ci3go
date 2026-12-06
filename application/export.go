@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/godzam/ci3go/system/core"
+	db "github.com/godzam/ci3go/system/database"
 	"github.com/godzam/ci3go/system/libraries"
 )
 
@@ -109,4 +110,33 @@ func Export(c *core.Context, format string, s ExportSpec) {
 		LogEvent(c, "export", s.Slug, "", s.Title, map[string]any{"format": format, "rows": n, "search": s.Search})
 		return nil
 	})
+}
+
+// ExportRows membuat ExportSpec.Each dari satu query: dibaca per 1000 baris
+// urut id (keyset) agar memori tetap kecil. query harus menyertakan kolom id.
+func ExportRows(query func() *db.Query, cells func(r db.Row) []any) func(limit int, push func([]any) error) (int, error) {
+	return func(limit int, push func([]any) error) (int, error) {
+		total, last := 0, int64(0)
+		for total < limit {
+			rows, err := query().Where("id >", last).OrderBy("id", "asc").Limit(min(1000, limit-total)).Get()
+			if err != nil || len(rows) == 0 {
+				return total, err
+			}
+			for _, r := range rows {
+				if err := push(cells(r)); err != nil {
+					return total, err
+				}
+				total, last = total+1, r.Int("id")
+			}
+		}
+		return total, nil
+	}
+}
+
+// Nullable menyimpan teks kosong sebagai NULL.
+func Nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

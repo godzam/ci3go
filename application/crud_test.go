@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/godzam/ci3go/application/modules/crud"
 	db "github.com/godzam/ci3go/system/database"
 )
 
@@ -315,5 +316,49 @@ func wellFormed(b []byte) error {
 		} else if err != nil {
 			return err
 		}
+	}
+}
+
+// TestWriteCode: tombol "Tulis kode Go" menulis modul Go lengkap dari definisi dinamis,
+// dan "Lepas definisi" ditolak sebelum modul Go ikut ter-build.
+func TestWriteCode(t *testing.T) {
+	wd, _ := os.Getwd()
+	_, d, base := serve(t)
+	admin := newBrowser(t, base)
+	admin.login("admin@x.id", "rahasia123")
+	m := crud.CrudModule{Slug: "zwebcode", Table: "zweb_code", Title: "Web Code", Icon: "bi-box", Actions: []string{"create", "edit", "delete"}, Export: []string{"csv"},
+		Fields: []crud.CrudField{{Name: "judul", Label: "Judul", Type: "text", Required: true, List: true}}}
+	if err := crud.CreateModule(d, m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dari folder tanpa source (seperti image Docker) penulisan ditolak.
+	admin.post("/admin/generator", "/admin/generator/code/zwebcode", nil, 200, "hanya bisa dari mesin pengembang")
+
+	// Dari "akar source code" (kerangka sementara, agar file registry asli tidak disentuh): kode tertulis.
+	skel := t.TempDir()
+	modDir := filepath.Join(skel, "application", "modules")
+	for path, body := range map[string]string{"go.mod": "module github.com/godzam/ci3go\n", "application/modules/generated.go": "package modules\n"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(skel, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(skel, path), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chdir(skel); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(wd) })
+	admin.post("/admin/generator", "/admin/generator/code/zwebcode", nil, 200, "Kode modul Web Code ditulis")
+	for _, f := range []string{"module.go", "model.go", "controller.go", "views/index.html", "views/form.html", "zwebcode_test.go"} {
+		if _, err := os.Stat(filepath.Join(modDir, "zwebcode", f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin.want("GET", "/admin/generator", nil, 200, "Tulis ulang kode Go")
+	admin.post("/admin/generator", "/admin/generator/release/zwebcode", nil, 200, "belum ikut ter-build")
+	if mm, err := crud.Load(d, "zwebcode"); err != nil || mm == nil {
+		t.Fatalf("definisi tidak boleh hilang: %v %v", mm, err)
 	}
 }
